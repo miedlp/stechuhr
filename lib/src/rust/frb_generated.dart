@@ -67,7 +67,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.11.1';
 
   @override
-  int get rustContentHash => 1026889801;
+  int get rustContentHash => 2104254687;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -89,6 +89,12 @@ abstract class RustLibApi extends BaseApi {
   });
 
   Future<Int32List> crateApiTimelogGetTargetSchedule({required String date});
+
+  Future<WeekView> crateApiTimelogGetWeek({
+    required String date,
+    required PlatformInt64 nowUnix,
+    required int utcOffsetSecs,
+  });
 
   Future<void> crateApiFormatterInitApp();
 
@@ -219,6 +225,42 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "get_target_schedule", argNames: ["date"]);
 
   @override
+  Future<WeekView> crateApiTimelogGetWeek({
+    required String date,
+    required PlatformInt64 nowUnix,
+    required int utcOffsetSecs,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(date, serializer);
+          sse_encode_i_64(nowUnix, serializer);
+          sse_encode_i_32(utcOffsetSecs, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 4,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_week_view,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiTimelogGetWeekConstMeta,
+        argValues: [date, nowUnix, utcOffsetSecs],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTimelogGetWeekConstMeta => const TaskConstMeta(
+    debugName: "get_week",
+    argNames: ["date", "nowUnix", "utcOffsetSecs"],
+  );
+
+  @override
   Future<void> crateApiFormatterInitApp() {
     return handler.executeNormal(
       NormalTask(
@@ -227,7 +269,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4,
+            funcId: 5,
             port: port_,
           );
         },
@@ -255,7 +297,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 5,
+            funcId: 6,
             port: port_,
           );
         },
@@ -282,7 +324,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 6,
+            funcId: 7,
             port: port_,
           );
         },
@@ -316,7 +358,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 7,
+            funcId: 8,
             port: port_,
           );
         },
@@ -350,7 +392,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 8,
+            funcId: 9,
             port: port_,
           );
         },
@@ -384,7 +426,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 9,
+            funcId: 10,
             port: port_,
           );
         },
@@ -418,7 +460,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 10,
+            funcId: 11,
             port: port_,
           );
         },
@@ -515,6 +557,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<WeekRowView> dco_decode_list_week_row_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_week_row_view).toList();
+  }
+
+  @protected
   PlatformInt64? dco_decode_opt_box_autoadd_i_64(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_i_64(raw);
@@ -537,6 +585,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  int dco_decode_u_32(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as int;
+  }
+
+  @protected
   int dco_decode_u_8(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as int;
@@ -546,6 +600,39 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   void dco_decode_unit(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return;
+  }
+
+  @protected
+  WeekRowView dco_decode_week_row_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 7)
+      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    return WeekRowView(
+      label: dco_decode_String(arr[0]),
+      date: dco_decode_String(arr[1]),
+      pauseText: dco_decode_String(arr[2]),
+      targetText: dco_decode_String(arr[3]),
+      workedText: dco_decode_String(arr[4]),
+      diffText: dco_decode_String(arr[5]),
+      decimalHoursText: dco_decode_String(arr[6]),
+    );
+  }
+
+  @protected
+  WeekView dco_decode_week_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    return WeekView(
+      isoWeek: dco_decode_u_32(arr[0]),
+      isoYear: dco_decode_i_32(arr[1]),
+      firstDate: dco_decode_String(arr[2]),
+      lastDate: dco_decode_String(arr[3]),
+      days: dco_decode_list_week_row_view(arr[4]),
+      total: dco_decode_week_row_view(arr[5]),
+    );
   }
 
   @protected
@@ -642,6 +729,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<WeekRowView> sse_decode_list_week_row_view(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <WeekRowView>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_week_row_view(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
   PlatformInt64? sse_decode_opt_box_autoadd_i_64(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -672,6 +773,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  int sse_decode_u_32(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return deserializer.buffer.getUint32();
+  }
+
+  @protected
   int sse_decode_u_8(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return deserializer.buffer.getUint8();
@@ -680,6 +787,46 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @protected
   void sse_decode_unit(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+  }
+
+  @protected
+  WeekRowView sse_decode_week_row_view(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_label = sse_decode_String(deserializer);
+    var var_date = sse_decode_String(deserializer);
+    var var_pauseText = sse_decode_String(deserializer);
+    var var_targetText = sse_decode_String(deserializer);
+    var var_workedText = sse_decode_String(deserializer);
+    var var_diffText = sse_decode_String(deserializer);
+    var var_decimalHoursText = sse_decode_String(deserializer);
+    return WeekRowView(
+      label: var_label,
+      date: var_date,
+      pauseText: var_pauseText,
+      targetText: var_targetText,
+      workedText: var_workedText,
+      diffText: var_diffText,
+      decimalHoursText: var_decimalHoursText,
+    );
+  }
+
+  @protected
+  WeekView sse_decode_week_view(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_isoWeek = sse_decode_u_32(deserializer);
+    var var_isoYear = sse_decode_i_32(deserializer);
+    var var_firstDate = sse_decode_String(deserializer);
+    var var_lastDate = sse_decode_String(deserializer);
+    var var_days = sse_decode_list_week_row_view(deserializer);
+    var var_total = sse_decode_week_row_view(deserializer);
+    return WeekView(
+      isoWeek: var_isoWeek,
+      isoYear: var_isoYear,
+      firstDate: var_firstDate,
+      lastDate: var_lastDate,
+      days: var_days,
+      total: var_total,
+    );
   }
 
   @protected
@@ -776,6 +923,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_list_week_row_view(
+    List<WeekRowView> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_week_row_view(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_opt_box_autoadd_i_64(
     PlatformInt64? self,
     SseSerializer serializer,
@@ -800,6 +959,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_u_32(int self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    serializer.buffer.putUint32(self);
+  }
+
+  @protected
   void sse_encode_u_8(int self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     serializer.buffer.putUint8(self);
@@ -808,5 +973,28 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @protected
   void sse_encode_unit(void self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+  }
+
+  @protected
+  void sse_encode_week_row_view(WeekRowView self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.label, serializer);
+    sse_encode_String(self.date, serializer);
+    sse_encode_String(self.pauseText, serializer);
+    sse_encode_String(self.targetText, serializer);
+    sse_encode_String(self.workedText, serializer);
+    sse_encode_String(self.diffText, serializer);
+    sse_encode_String(self.decimalHoursText, serializer);
+  }
+
+  @protected
+  void sse_encode_week_view(WeekView self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_u_32(self.isoWeek, serializer);
+    sse_encode_i_32(self.isoYear, serializer);
+    sse_encode_String(self.firstDate, serializer);
+    sse_encode_String(self.lastDate, serializer);
+    sse_encode_list_week_row_view(self.days, serializer);
+    sse_encode_week_row_view(self.total, serializer);
   }
 }

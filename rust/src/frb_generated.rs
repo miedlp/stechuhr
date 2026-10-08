@@ -37,7 +37,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.11.1";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1026889801;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 2104254687;
 
 // Section: executor
 
@@ -140,6 +140,42 @@ fn wire__crate__api__timelog__get_target_schedule_impl(
             move |context| {
                 transform_result_sse::<_, String>((move || {
                     let output_ok = crate::api::timelog::get_target_schedule(api_date)?;
+                    Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__timelog__get_week_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "get_week",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_date = <String>::sse_decode(&mut deserializer);
+            let api_now_unix = <i64>::sse_decode(&mut deserializer);
+            let api_utc_offset_secs = <i32>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok =
+                        crate::api::timelog::get_week(api_date, api_now_unix, api_utc_offset_secs)?;
                     Ok(output_ok)
                 })())
             }
@@ -482,6 +518,18 @@ impl SseDecode for Vec<crate::api::timelog::SliceView> {
     }
 }
 
+impl SseDecode for Vec<crate::api::timelog::WeekRowView> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = vec![];
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::timelog::WeekRowView>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Option<i64> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -513,6 +561,13 @@ impl SseDecode for crate::api::timelog::SliceView {
     }
 }
 
+impl SseDecode for u32 {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        deserializer.cursor.read_u32::<NativeEndian>().unwrap()
+    }
+}
+
 impl SseDecode for u8 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -523,6 +578,48 @@ impl SseDecode for u8 {
 impl SseDecode for () {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {}
+}
+
+impl SseDecode for crate::api::timelog::WeekRowView {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_label = <String>::sse_decode(deserializer);
+        let mut var_date = <String>::sse_decode(deserializer);
+        let mut var_pauseText = <String>::sse_decode(deserializer);
+        let mut var_targetText = <String>::sse_decode(deserializer);
+        let mut var_workedText = <String>::sse_decode(deserializer);
+        let mut var_diffText = <String>::sse_decode(deserializer);
+        let mut var_decimalHoursText = <String>::sse_decode(deserializer);
+        return crate::api::timelog::WeekRowView {
+            label: var_label,
+            date: var_date,
+            pause_text: var_pauseText,
+            target_text: var_targetText,
+            worked_text: var_workedText,
+            diff_text: var_diffText,
+            decimal_hours_text: var_decimalHoursText,
+        };
+    }
+}
+
+impl SseDecode for crate::api::timelog::WeekView {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_isoWeek = <u32>::sse_decode(deserializer);
+        let mut var_isoYear = <i32>::sse_decode(deserializer);
+        let mut var_firstDate = <String>::sse_decode(deserializer);
+        let mut var_lastDate = <String>::sse_decode(deserializer);
+        let mut var_days = <Vec<crate::api::timelog::WeekRowView>>::sse_decode(deserializer);
+        let mut var_total = <crate::api::timelog::WeekRowView>::sse_decode(deserializer);
+        return crate::api::timelog::WeekView {
+            iso_week: var_isoWeek,
+            iso_year: var_isoYear,
+            first_date: var_firstDate,
+            last_date: var_lastDate,
+            days: var_days,
+            total: var_total,
+        };
+    }
 }
 
 fn pde_ffi_dispatcher_primary_impl(
@@ -536,13 +633,14 @@ fn pde_ffi_dispatcher_primary_impl(
     match func_id {
         2 => wire__crate__api__timelog__get_day_impl(port, ptr, rust_vec_len, data_len),
         3 => wire__crate__api__timelog__get_target_schedule_impl(port, ptr, rust_vec_len, data_len),
-        4 => wire__crate__api__formatter__init_app_impl(port, ptr, rust_vec_len, data_len),
-        5 => wire__crate__api__timelog__init_store_impl(port, ptr, rust_vec_len, data_len),
-        6 => wire__crate__api__timelog__is_punched_in_impl(port, ptr, rust_vec_len, data_len),
-        7 => wire__crate__api__timelog__punch_impl(port, ptr, rust_vec_len, data_len),
-        8 => wire__crate__api__timelog__set_pause_impl(port, ptr, rust_vec_len, data_len),
-        9 => wire__crate__api__timelog__set_target_impl(port, ptr, rust_vec_len, data_len),
-        10 => {
+        4 => wire__crate__api__timelog__get_week_impl(port, ptr, rust_vec_len, data_len),
+        5 => wire__crate__api__formatter__init_app_impl(port, ptr, rust_vec_len, data_len),
+        6 => wire__crate__api__timelog__init_store_impl(port, ptr, rust_vec_len, data_len),
+        7 => wire__crate__api__timelog__is_punched_in_impl(port, ptr, rust_vec_len, data_len),
+        8 => wire__crate__api__timelog__punch_impl(port, ptr, rust_vec_len, data_len),
+        9 => wire__crate__api__timelog__set_pause_impl(port, ptr, rust_vec_len, data_len),
+        10 => wire__crate__api__timelog__set_target_impl(port, ptr, rust_vec_len, data_len),
+        11 => {
             wire__crate__api__timelog__set_target_schedule_impl(port, ptr, rust_vec_len, data_len)
         }
         _ => unreachable!(),
@@ -613,6 +711,54 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::timelog::SliceView>
     for crate::api::timelog::SliceView
 {
     fn into_into_dart(self) -> crate::api::timelog::SliceView {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::timelog::WeekRowView {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.label.into_into_dart().into_dart(),
+            self.date.into_into_dart().into_dart(),
+            self.pause_text.into_into_dart().into_dart(),
+            self.target_text.into_into_dart().into_dart(),
+            self.worked_text.into_into_dart().into_dart(),
+            self.diff_text.into_into_dart().into_dart(),
+            self.decimal_hours_text.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::timelog::WeekRowView
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::timelog::WeekRowView>
+    for crate::api::timelog::WeekRowView
+{
+    fn into_into_dart(self) -> crate::api::timelog::WeekRowView {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::timelog::WeekView {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.iso_week.into_into_dart().into_dart(),
+            self.iso_year.into_into_dart().into_dart(),
+            self.first_date.into_into_dart().into_dart(),
+            self.last_date.into_into_dart().into_dart(),
+            self.days.into_into_dart().into_dart(),
+            self.total.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::timelog::WeekView {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::timelog::WeekView>
+    for crate::api::timelog::WeekView
+{
+    fn into_into_dart(self) -> crate::api::timelog::WeekView {
         self
     }
 }
@@ -692,6 +838,16 @@ impl SseEncode for Vec<crate::api::timelog::SliceView> {
     }
 }
 
+impl SseEncode for Vec<crate::api::timelog::WeekRowView> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::timelog::WeekRowView>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Option<i64> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -714,6 +870,13 @@ impl SseEncode for crate::api::timelog::SliceView {
     }
 }
 
+impl SseEncode for u32 {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        serializer.cursor.write_u32::<NativeEndian>(self).unwrap();
+    }
+}
+
 impl SseEncode for u8 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -724,6 +887,31 @@ impl SseEncode for u8 {
 impl SseEncode for () {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {}
+}
+
+impl SseEncode for crate::api::timelog::WeekRowView {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.label, serializer);
+        <String>::sse_encode(self.date, serializer);
+        <String>::sse_encode(self.pause_text, serializer);
+        <String>::sse_encode(self.target_text, serializer);
+        <String>::sse_encode(self.worked_text, serializer);
+        <String>::sse_encode(self.diff_text, serializer);
+        <String>::sse_encode(self.decimal_hours_text, serializer);
+    }
+}
+
+impl SseEncode for crate::api::timelog::WeekView {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <u32>::sse_encode(self.iso_week, serializer);
+        <i32>::sse_encode(self.iso_year, serializer);
+        <String>::sse_encode(self.first_date, serializer);
+        <String>::sse_encode(self.last_date, serializer);
+        <Vec<crate::api::timelog::WeekRowView>>::sse_encode(self.days, serializer);
+        <crate::api::timelog::WeekRowView>::sse_encode(self.total, serializer);
+    }
 }
 
 #[cfg(not(target_family = "wasm"))]

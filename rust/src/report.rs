@@ -102,10 +102,13 @@ impl Store {
         .collect()
     }
 
-    /// Everything the day view needs. `now` is used for a still running interval.
-    pub fn get_day(&self, date: NaiveDate, now: DateTime<FixedOffset>) -> Result<DayReport> {
-        let punches = self.punches_through(date)?;
-        let slices = aggregate::slices_for_day(&aggregate::intervals(&punches), date, now);
+    fn build_day(
+        &self,
+        date: NaiveDate,
+        intervals: &[aggregate::Interval],
+        now: DateTime<FixedOffset>,
+    ) -> Result<DayReport> {
+        let slices = aggregate::slices_for_day(intervals, date, now);
 
         let (pause_min, override_min): (i64, Option<i64>) = self
             .conn
@@ -130,6 +133,43 @@ impl Store {
             target_is_override: override_min.is_some(),
         })
     }
+
+    /// Everything the day view needs. `now` is used for a still running interval.
+    pub fn get_day(&self, date: NaiveDate, now: DateTime<FixedOffset>) -> Result<DayReport> {
+        let intervals = aggregate::intervals(&self.punches_through(date)?);
+        self.build_day(date, &intervals, now)
+    }
+
+    /// The Monday-to-Sunday week containing `date`, with totals.
+    pub fn get_week(&self, date: NaiveDate, now: DateTime<FixedOffset>) -> Result<WeekReport> {
+        let monday = date - Duration::days(date.weekday().num_days_from_monday() as i64);
+        let intervals = aggregate::intervals(&self.punches_through(monday + Duration::days(6))?);
+        let days = (0..7)
+            .map(|i| self.build_day(monday + Duration::days(i), &intervals, now))
+            .collect::<Result<Vec<_>>>()?;
+
+        let pause_min = days.iter().map(|d| d.pause_min).sum();
+        let target_min = days.iter().map(|d| d.target_min).sum();
+        let worked_min = days.iter().map(|d| d.summary.worked_min).sum::<i64>();
+        Ok(WeekReport {
+            monday,
+            pause_min,
+            target_min,
+            worked_min,
+            diff_min: worked_min - target_min,
+            days,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct WeekReport {
+    pub monday: NaiveDate,
+    pub days: Vec<DayReport>,
+    pub pause_min: i64,
+    pub target_min: i64,
+    pub worked_min: i64,
+    pub diff_min: i64,
 }
 
 #[cfg(test)]
@@ -259,5 +299,46 @@ mod tests {
         store.set_target(d, Some(-5)).unwrap();
         let r = store.get_day(d, at(NOW)).unwrap();
         assert_eq!((r.pause_min, r.target_min), (0, 0));
+    }
+
+    #[test]
+    fn week_covers_monday_to_sunday_with_totals() {
+        let store = Store::open_in_memory().unwrap();
+        // Week of 2026-10-05 (Mon) .. 2026-10-11 (Sun).
+        for (d, h_in, h_out) in [(5, 8, 16), (6, 8, 12)] {
+            store.punch(PunchKind::In, at(&format!("2026-10-{d:02}T{h_in:02}:00:00+02:00"))).unwrap();
+            store.punch(PunchKind::Out, at(&format!("2026-10-{d:02}T{h_out:02}:00:00+02:00"))).unwrap();
+        }
+        // Saturday work across midnight into Sunday.
+        store.punch(PunchKind::In, at("2026-10-10T23:00:00+02:00")).unwrap();
+        store.punch(PunchKind::Out, at("2026-10-11T01:00:00+02:00")).unwrap();
+        store.set_pause(day("2026-10-05"), 30).unwrap();
+        // A punch in the next week must not leak in.
+        store.punch(PunchKind::In, at("2026-10-12T08:00:00+02:00")).unwrap();
+        store.punch(PunchKind::Out, at("2026-10-12T09:00:00+02:00")).unwrap();
+
+        // Any date in the week gives the same result.
+        let w = store.get_week(day("2026-10-08"), at(NOW)).unwrap();
+        assert_eq!(w, store.get_week(day("2026-10-11"), at(NOW)).unwrap());
+
+        assert_eq!(w.monday, day("2026-10-05"));
+        assert_eq!(w.days.len(), 7);
+        assert_eq!(w.days[0].summary.worked_min, 7 * 60 + 30); // 8h - 30min pause
+        assert_eq!(w.days[1].summary.worked_min, 4 * 60);
+        assert_eq!(w.days[5].summary.worked_min, 60); // Saturday 23:00-24:00
+        assert_eq!(w.days[6].summary.worked_min, 60); // Sunday 00:00-01:00
+        assert_eq!(w.worked_min, 7 * 60 + 30 + 4 * 60 + 60 + 60);
+        assert_eq!(w.pause_min, 30);
+        assert_eq!(w.target_min, 5 * 444);
+        assert_eq!(w.diff_min, w.worked_min - 5 * 444);
+    }
+
+    #[test]
+    fn week_of_a_sunday_starts_on_the_monday_before() {
+        let store = Store::open_in_memory().unwrap();
+        let w = store.get_week(day("2026-10-11"), at(NOW)).unwrap();
+        assert_eq!(w.monday, day("2026-10-05"));
+        let w = store.get_week(day("2026-10-05"), at(NOW)).unwrap();
+        assert_eq!(w.monday, day("2026-10-05"));
     }
 }

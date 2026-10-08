@@ -6,7 +6,7 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `day_view`, `local_time`, `parse_date`, `with_store`
+// These functions are ignored because they are not marked as `pub`: `day_view`, `decimal_hours`, `local_time`, `parse_date`, `week_view`, `with_store`
 
 /// Opens (or creates) the database. Call once at startup.
 Future<void> initStore({required String dbPath}) =>
@@ -30,6 +30,17 @@ Future<DayView> getDay({
   required PlatformInt64 nowUnix,
   required int utcOffsetSecs,
 }) => RustLib.instance.api.crateApiTimelogGetDay(
+  date: date,
+  nowUnix: nowUnix,
+  utcOffsetSecs: utcOffsetSecs,
+);
+
+/// The Monday-to-Sunday week containing `date`.
+Future<WeekView> getWeek({
+  required String date,
+  required PlatformInt64 nowUnix,
+  required int utcOffsetSecs,
+}) => RustLib.instance.api.crateApiTimelogGetWeek(
   date: date,
   nowUnix: nowUnix,
   utcOffsetSecs: utcOffsetSecs,
@@ -171,4 +182,100 @@ class SliceView {
           fromPreviousDay == other.fromPreviousDay &&
           continuesNextDay == other.continuesNextDay &&
           running == other.running;
+}
+
+/// One row of the week table: a day or the sum of the week.
+class WeekRowView {
+  /// `Mon 6` for a day, `Sum` for the total.
+  final String label;
+
+  /// `YYYY-MM-DD`; empty for the sum row.
+  final String date;
+
+  /// `HHh MMm`
+  final String pauseText;
+  final String targetText;
+  final String workedText;
+  final String diffText;
+
+  /// Worked time as hours with two decimals, e.g. `8.50`.
+  final String decimalHoursText;
+
+  const WeekRowView({
+    required this.label,
+    required this.date,
+    required this.pauseText,
+    required this.targetText,
+    required this.workedText,
+    required this.diffText,
+    required this.decimalHoursText,
+  });
+
+  @override
+  int get hashCode =>
+      label.hashCode ^
+      date.hashCode ^
+      pauseText.hashCode ^
+      targetText.hashCode ^
+      workedText.hashCode ^
+      diffText.hashCode ^
+      decimalHoursText.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is WeekRowView &&
+          runtimeType == other.runtimeType &&
+          label == other.label &&
+          date == other.date &&
+          pauseText == other.pauseText &&
+          targetText == other.targetText &&
+          workedText == other.workedText &&
+          diffText == other.diffText &&
+          decimalHoursText == other.decimalHoursText;
+}
+
+class WeekView {
+  final int isoWeek;
+  final int isoYear;
+
+  /// `YYYY-MM-DD` of the Monday.
+  final String firstDate;
+
+  /// `YYYY-MM-DD` of the Sunday.
+  final String lastDate;
+
+  /// Monday to Sunday.
+  final List<WeekRowView> days;
+  final WeekRowView total;
+
+  const WeekView({
+    required this.isoWeek,
+    required this.isoYear,
+    required this.firstDate,
+    required this.lastDate,
+    required this.days,
+    required this.total,
+  });
+
+  @override
+  int get hashCode =>
+      isoWeek.hashCode ^
+      isoYear.hashCode ^
+      firstDate.hashCode ^
+      lastDate.hashCode ^
+      days.hashCode ^
+      total.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is WeekView &&
+          runtimeType == other.runtimeType &&
+          isoWeek == other.isoWeek &&
+          isoYear == other.isoYear &&
+          firstDate == other.firstDate &&
+          lastDate == other.lastDate &&
+          days == other.days &&
+          total == other.total;
 }

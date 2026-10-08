@@ -11,11 +11,11 @@
 
 use std::sync::Mutex;
 
-use chrono::{DateTime, FixedOffset, NaiveDate, TimeZone};
+use chrono::{Datelike, DateTime, Duration, FixedOffset, NaiveDate, TimeZone};
 
 use crate::api::formatter::format_duration;
 use crate::db::{PunchKind, Store};
-use crate::report::DayReport;
+use crate::report::{DayReport, WeekReport};
 
 static STORE: Mutex<Option<Store>> = Mutex::new(None);
 
@@ -79,6 +79,70 @@ fn day_view(r: &DayReport) -> DayView {
     }
 }
 
+/// One row of the week table: a day or the sum of the week.
+pub struct WeekRowView {
+    /// `Mon 6` for a day, `Sum` for the total.
+    pub label: String,
+    /// `YYYY-MM-DD`; empty for the sum row.
+    pub date: String,
+    /// `HHh MMm`
+    pub pause_text: String,
+    pub target_text: String,
+    pub worked_text: String,
+    pub diff_text: String,
+    /// Worked time as hours with two decimals, e.g. `8.50`.
+    pub decimal_hours_text: String,
+}
+
+pub struct WeekView {
+    pub iso_week: u32,
+    pub iso_year: i32,
+    /// `YYYY-MM-DD` of the Monday.
+    pub first_date: String,
+    /// `YYYY-MM-DD` of the Sunday.
+    pub last_date: String,
+    /// Monday to Sunday.
+    pub days: Vec<WeekRowView>,
+    pub total: WeekRowView,
+}
+
+fn decimal_hours(minutes: i64) -> String {
+    format!("{:.2}", (minutes as f64 / 60.0 * 100.0).round() / 100.0)
+}
+
+fn week_view(r: &WeekReport) -> WeekView {
+    let days = r
+        .days
+        .iter()
+        .map(|d| WeekRowView {
+            label: d.date.format("%a %-d").to_string(),
+            date: d.date.to_string(),
+            pause_text: format_duration(d.pause_min),
+            target_text: format_duration(d.target_min),
+            worked_text: format_duration(d.summary.worked_min),
+            diff_text: format_duration(d.summary.diff_min),
+            decimal_hours_text: format!("{:.2}", d.summary.decimal_hours),
+        })
+        .collect();
+    let iso = r.monday.iso_week();
+    WeekView {
+        iso_week: iso.week(),
+        iso_year: iso.year(),
+        first_date: r.monday.to_string(),
+        last_date: (r.monday + Duration::days(6)).to_string(),
+        days,
+        total: WeekRowView {
+            label: "Sum".to_string(),
+            date: String::new(),
+            pause_text: format_duration(r.pause_min),
+            target_text: format_duration(r.target_min),
+            worked_text: format_duration(r.worked_min),
+            diff_text: format_duration(r.worked_min - r.target_min),
+            decimal_hours_text: decimal_hours(r.worked_min),
+        },
+    }
+}
+
 fn parse_date(date: &str) -> Result<NaiveDate, String> {
     date.parse().map_err(|_| format!("invalid date '{date}', expected YYYY-MM-DD"))
 }
@@ -117,6 +181,13 @@ pub fn get_day(date: String, now_unix: i64, utc_offset_secs: i32) -> Result<DayV
     let date = parse_date(&date)?;
     let now = local_time(now_unix, utc_offset_secs)?;
     with_store(|s| s.get_day(date, now)).map(|r| day_view(&r))
+}
+
+/// The Monday-to-Sunday week containing `date`.
+pub fn get_week(date: String, now_unix: i64, utc_offset_secs: i32) -> Result<WeekView, String> {
+    let date = parse_date(&date)?;
+    let now = local_time(now_unix, utc_offset_secs)?;
+    with_store(|s| s.get_week(date, now)).map(|r| week_view(&r))
 }
 
 pub fn set_pause(date: String, minutes: i64) -> Result<(), String> {
@@ -177,6 +248,37 @@ mod tests {
         assert_eq!(v.target_text, "07h 24m");
         assert_eq!(v.diff_text, "02h 06m");
         assert_eq!(v.pause_text, "00h 30m");
+    }
+
+    #[test]
+    fn week_view_formats_days_and_sum() {
+        let store = Store::open_in_memory().unwrap();
+        let at = |s: &str| DateTime::parse_from_rfc3339(s).unwrap();
+        store.punch(PunchKind::In, at("2026-10-05T08:00:00+02:00")).unwrap();
+        store.punch(PunchKind::Out, at("2026-10-05T16:30:00+02:00")).unwrap();
+        store.set_pause("2026-10-05".parse().unwrap(), 30).unwrap();
+
+        let r = store
+            .get_week("2026-10-09".parse().unwrap(), at("2026-10-12T12:00:00+02:00"))
+            .unwrap();
+        let v = week_view(&r);
+
+        assert_eq!((v.iso_year, v.iso_week), (2026, 41));
+        assert_eq!((v.first_date.as_str(), v.last_date.as_str()), ("2026-10-05", "2026-10-11"));
+        assert_eq!(v.days.len(), 7);
+        assert_eq!(v.days[0].label, "Mon 5");
+        assert_eq!(v.days[0].date, "2026-10-05");
+        assert_eq!(v.days[0].pause_text, "00h 30m");
+        assert_eq!(v.days[0].worked_text, "08h 00m");
+        assert_eq!(v.days[0].decimal_hours_text, "8.00");
+        assert_eq!(v.days[0].diff_text, "00h 36m");
+        assert_eq!(v.days[6].label, "Sun 11");
+        assert_eq!(v.days[6].target_text, "00h 00m");
+        assert_eq!(v.total.label, "Sum");
+        assert_eq!(v.total.target_text, "37h 00m");
+        assert_eq!(v.total.worked_text, "08h 00m");
+        assert_eq!(v.total.diff_text, "-29h 00m");
+        assert_eq!(v.total.decimal_hours_text, "8.00");
     }
 
     #[test]
