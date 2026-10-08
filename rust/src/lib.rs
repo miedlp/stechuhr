@@ -5,3 +5,4 @@ mod frb_generated;
 // scanned by flutter_rust_bridge and wraps these.
 pub mod aggregate;
 pub mod db;
+pub mod report;

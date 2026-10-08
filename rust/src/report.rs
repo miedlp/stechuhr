@@ -1,0 +1,237 @@
+// Copyright (c) 2025 Philipp Miedl
+//
+// SPDX-License-Identifier: EUPL-1.2
+
+//! Per-day view: pause and target handling plus the assembled day report.
+
+use chrono::{DateTime, Datelike, Duration, FixedOffset, NaiveDate};
+use rusqlite::{params, OptionalExtension};
+
+use crate::aggregate::{self, DaySlice, DaySummary};
+use crate::db::{Punch, PunchKind, Result, Store, Error};
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DayReport {
+    pub date: NaiveDate,
+    pub slices: Vec<DaySlice>,
+    pub pause_min: i64,
+    pub target_min: i64,
+    /// The target was set explicitly for this day rather than taken from the schedule.
+    pub target_is_override: bool,
+    pub summary: DaySummary,
+}
+
+impl Store {
+    /// Sets the pause to subtract on `date` (0 clears it).
+    pub fn set_pause(&self, date: NaiveDate, pause_min: i64) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO days (date, pause_min) VALUES (?1, ?2)
+             ON CONFLICT(date) DO UPDATE SET pause_min = excluded.pause_min",
+            params![date.to_string(), pause_min.max(0)],
+        )?;
+        Ok(())
+    }
+
+    /// Overrides the target for `date`; `None` goes back to the schedule.
+    pub fn set_target(&self, date: NaiveDate, target_min: Option<i64>) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO days (date, target_min) VALUES (?1, ?2)
+             ON CONFLICT(date) DO UPDATE SET target_min = excluded.target_min",
+            params![date.to_string(), target_min.map(|m| m.max(0))],
+        )?;
+        Ok(())
+    }
+
+    /// Defines the default target per weekday (Monday first) for all days from
+    /// `valid_from` on, until a later schedule takes over. Earlier days keep
+    /// the schedule they had, as do days with an explicit override.
+    pub fn set_target_schedule(&self, valid_from: NaiveDate, minutes: [i64; 7]) -> Result<()> {
+        for (weekday, m) in minutes.iter().enumerate() {
+            self.conn.execute(
+                "INSERT INTO target_schedules (valid_from, weekday, minutes) VALUES (?1, ?2, ?3)
+                 ON CONFLICT(valid_from, weekday) DO UPDATE SET minutes = excluded.minutes",
+                params![valid_from.to_string(), weekday as i64, (*m).max(0)],
+            )?;
+        }
+        Ok(())
+    }
+
+    fn scheduled_target(&self, date: NaiveDate) -> Result<i64> {
+        Ok(self.conn.query_row(
+            "SELECT minutes FROM target_schedules
+             WHERE weekday = ?1
+               AND valid_from = (SELECT MAX(valid_from) FROM target_schedules WHERE valid_from <= ?2)",
+            params![date.weekday().num_days_from_monday(), date.to_string()],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// All punches up to the end of `date` (plus slack for timezones), oldest
+    /// first. Everything earlier is needed to know whether an interval is open
+    /// across midnight; at the data volume of one person this is cheap.
+    fn punches_through(&self, date: NaiveDate) -> Result<Vec<Punch>> {
+        let limit = date.and_hms_opt(0, 0, 0).unwrap().and_utc().timestamp()
+            + Duration::days(2).num_seconds();
+        let mut stmt = self.conn.prepare(
+            "SELECT id, ts, kind FROM punches WHERE ts_utc < ?1 ORDER BY ts_utc, id",
+        )?;
+        let rows = stmt.query_map([limit], |r| {
+            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))
+        })?;
+        rows.map(|row| {
+            let (id, ts, kind) = row?;
+            let ts = DateTime::parse_from_rfc3339(&ts).map_err(|_| Error::InvalidTimestamp(ts))?;
+            Ok(Punch { id, ts, kind: if kind == "in" { PunchKind::In } else { PunchKind::Out } })
+        })
+        .collect()
+    }
+
+    /// Everything the day view needs. `now` is used for a still running interval.
+    pub fn get_day(&self, date: NaiveDate, now: DateTime<FixedOffset>) -> Result<DayReport> {
+        let punches = self.punches_through(date)?;
+        let slices = aggregate::slices_for_day(&aggregate::intervals(&punches), date, now);
+
+        let (pause_min, override_min): (i64, Option<i64>) = self
+            .conn
+            .query_row(
+                "SELECT pause_min, target_min FROM days WHERE date = ?1",
+                [date.to_string()],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?
+            .unwrap_or((0, None));
+        let target_min = match override_min {
+            Some(m) => m,
+            None => self.scheduled_target(date)?,
+        };
+
+        Ok(DayReport {
+            date,
+            summary: aggregate::summarize(&slices, pause_min, target_min),
+            slices,
+            pause_min,
+            target_min,
+            target_is_override: override_min.is_some(),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(s: &str) -> DateTime<FixedOffset> {
+        DateTime::parse_from_rfc3339(s).unwrap()
+    }
+
+    fn day(s: &str) -> NaiveDate {
+        s.parse().unwrap()
+    }
+
+    const NOW: &str = "2026-10-20T12:00:00+02:00";
+
+    #[test]
+    fn default_targets_follow_the_weekday() {
+        let store = Store::open_in_memory().unwrap();
+        // 2026-10-08 is a Thursday, 2026-10-10 a Saturday.
+        assert_eq!(store.get_day(day("2026-10-08"), at(NOW)).unwrap().target_min, 444);
+        assert_eq!(store.get_day(day("2026-10-10"), at(NOW)).unwrap().target_min, 0);
+        assert_eq!(store.get_day(day("2026-10-11"), at(NOW)).unwrap().target_min, 0);
+    }
+
+    #[test]
+    fn full_day_with_pause_and_target() {
+        let store = Store::open_in_memory().unwrap();
+        store.punch(PunchKind::In, at("2026-10-08T08:00:00+02:00")).unwrap();
+        store.punch(PunchKind::Out, at("2026-10-08T17:00:00+02:00")).unwrap();
+        store.set_pause(day("2026-10-08"), 30).unwrap();
+
+        let d = store.get_day(day("2026-10-08"), at(NOW)).unwrap();
+        assert_eq!(d.slices.len(), 1);
+        assert_eq!(d.pause_min, 30);
+        assert_eq!(d.summary.worked_min, 510);
+        assert_eq!(d.summary.decimal_hours, 8.5);
+        assert_eq!(d.summary.diff_min, 510 - 444);
+    }
+
+    #[test]
+    fn midnight_split_end_to_end() {
+        let store = Store::open_in_memory().unwrap();
+        store.punch(PunchKind::In, at("2026-10-08T23:00:00+02:00")).unwrap();
+        store.punch(PunchKind::Out, at("2026-10-09T02:00:00+02:00")).unwrap();
+        assert_eq!(store.get_day(day("2026-10-08"), at(NOW)).unwrap().summary.worked_min, 60);
+        assert_eq!(store.get_day(day("2026-10-09"), at(NOW)).unwrap().summary.worked_min, 120);
+    }
+
+    #[test]
+    fn running_interval_from_an_earlier_day_is_found() {
+        let store = Store::open_in_memory().unwrap();
+        store.punch(PunchKind::In, at("2026-10-18T22:00:00+02:00")).unwrap();
+        let d = store.get_day(day("2026-10-19"), at(NOW)).unwrap();
+        assert_eq!(d.slices.len(), 1);
+        assert!(d.slices[0].running && d.slices[0].from_previous_day);
+    }
+
+    #[test]
+    fn later_punches_do_not_leak_into_earlier_days() {
+        let store = Store::open_in_memory().unwrap();
+        store.punch(PunchKind::In, at("2026-10-12T08:00:00+02:00")).unwrap();
+        store.punch(PunchKind::Out, at("2026-10-12T09:00:00+02:00")).unwrap();
+        let d = store.get_day(day("2026-10-08"), at(NOW)).unwrap();
+        assert!(d.slices.is_empty());
+    }
+
+    #[test]
+    fn target_override_and_reset() {
+        let store = Store::open_in_memory().unwrap();
+        let d = day("2026-10-08");
+        store.set_target(d, Some(240)).unwrap();
+        let r = store.get_day(d, at(NOW)).unwrap();
+        assert_eq!((r.target_min, r.target_is_override), (240, true));
+        store.set_target(d, None).unwrap();
+        let r = store.get_day(d, at(NOW)).unwrap();
+        assert_eq!((r.target_min, r.target_is_override), (444, false));
+    }
+
+    #[test]
+    fn pause_and_target_do_not_clobber_each_other() {
+        let store = Store::open_in_memory().unwrap();
+        let d = day("2026-10-08");
+        store.set_pause(d, 45).unwrap();
+        store.set_target(d, Some(300)).unwrap();
+        store.set_pause(d, 15).unwrap();
+        let r = store.get_day(d, at(NOW)).unwrap();
+        assert_eq!((r.pause_min, r.target_min), (15, 300));
+    }
+
+    #[test]
+    fn new_schedule_applies_from_its_date_only() {
+        let store = Store::open_in_memory().unwrap();
+        // New contract from 2026-10-12: 8h, Monday to Thursday.
+        store
+            .set_target_schedule(day("2026-10-12"), [480, 480, 480, 480, 0, 0, 0])
+            .unwrap();
+        let target = |d: &str| store.get_day(day(d), at(NOW)).unwrap().target_min;
+        assert_eq!(target("2026-10-09"), 444); // Friday before: old schedule
+        assert_eq!(target("2026-10-12"), 480); // Monday: new
+        assert_eq!(target("2026-10-16"), 0); // Friday after: new
+    }
+
+    #[test]
+    fn override_wins_over_schedule_changes() {
+        let store = Store::open_in_memory().unwrap();
+        store.set_target(day("2026-10-13"), Some(100)).unwrap();
+        store.set_target_schedule(day("2026-10-01"), [480; 7]).unwrap();
+        assert_eq!(store.get_day(day("2026-10-13"), at(NOW)).unwrap().target_min, 100);
+    }
+
+    #[test]
+    fn negative_inputs_are_clamped() {
+        let store = Store::open_in_memory().unwrap();
+        let d = day("2026-10-08");
+        store.set_pause(d, -5).unwrap();
+        store.set_target(d, Some(-5)).unwrap();
+        let r = store.get_day(d, at(NOW)).unwrap();
+        assert_eq!((r.pause_min, r.target_min), (0, 0));
+    }
+}

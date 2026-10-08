@@ -86,6 +86,10 @@ pub struct Punch {
     pub kind: PunchKind,
 }
 
+/// Minutes per weekday, Monday first.
+pub const DEFAULT_TARGETS: [i64; 7] = [444, 444, 444, 444, 444, 0, 0];
+const DEFAULT_SCHEDULE_FROM: &str = "0001-01-01";
+
 pub struct Store {
     pub(crate) conn: Connection,
 }
@@ -102,6 +106,14 @@ impl Store {
 
     fn init(conn: Connection) -> Result<Self> {
         conn.execute_batch(SCHEMA)?;
+        // Built-in default (7h 24m, Mon-Fri) so a schedule always exists.
+        for (weekday, minutes) in DEFAULT_TARGETS.iter().enumerate() {
+            conn.execute(
+                "INSERT OR IGNORE INTO target_schedules (valid_from, weekday, minutes)
+                 VALUES (?1, ?2, ?3)",
+                params![DEFAULT_SCHEDULE_FROM, weekday as i64, minutes],
+            )?;
+        }
         Ok(Store { conn })
     }
 
@@ -172,6 +184,11 @@ mod tests {
     fn creates_schema() {
         let store = Store::open_in_memory().unwrap();
         assert_eq!(tables(&store), ["days", "punches", "target_schedules"]);
+        let rows: i64 = store
+            .conn
+            .query_row("SELECT COUNT(*) FROM target_schedules", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(rows, 7, "default schedule is seeded exactly once");
     }
 
     #[test]
