@@ -6,7 +6,7 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `day_view`, `decimal_hours`, `local_time`, `parse_date`, `week_view`, `with_store`
+// These functions are ignored because they are not marked as `pub`: `day_view`, `decimal_hours`, `local_time`, `optional_time`, `parse_date`, `week_view`, `with_store`
 
 /// Opens (or creates) the database. Call once at startup.
 Future<void> initStore({required String dbPath}) =>
@@ -33,6 +33,46 @@ Future<DayView> getDay({
   date: date,
   nowUnix: nowUnix,
   utcOffsetSecs: utcOffsetSecs,
+);
+
+/// Adds a stretch that was not punched. Without an end it is a running one,
+/// which is only possible as the last stretch.
+Future<void> addInterval({
+  required PlatformInt64 startUnix,
+  required int startUtcOffsetSecs,
+  PlatformInt64? endUnix,
+  int? endUtcOffsetSecs,
+}) => RustLib.instance.api.crateApiTimelogAddInterval(
+  startUnix: startUnix,
+  startUtcOffsetSecs: startUtcOffsetSecs,
+  endUnix: endUnix,
+  endUtcOffsetSecs: endUtcOffsetSecs,
+);
+
+/// Changes the times of the stretch made of the punches `in_id` and `out_id`.
+/// An overlap or a stop before the start is rejected and nothing is changed.
+Future<void> updateInterval({
+  required PlatformInt64 inId,
+  PlatformInt64? outId,
+  required PlatformInt64 startUnix,
+  required int startUtcOffsetSecs,
+  PlatformInt64? endUnix,
+  int? endUtcOffsetSecs,
+}) => RustLib.instance.api.crateApiTimelogUpdateInterval(
+  inId: inId,
+  outId: outId,
+  startUnix: startUnix,
+  startUtcOffsetSecs: startUtcOffsetSecs,
+  endUnix: endUnix,
+  endUtcOffsetSecs: endUtcOffsetSecs,
+);
+
+Future<void> deleteInterval({
+  required PlatformInt64 inId,
+  PlatformInt64? outId,
+}) => RustLib.instance.api.crateApiTimelogDeleteInterval(
+  inId: inId,
+  outId: outId,
 );
 
 /// The Monday-to-Sunday week containing `date`.
@@ -153,6 +193,17 @@ class SliceView {
   /// Still punched in; `end` is the current time.
   final bool running;
 
+  /// Ids of the punches this stretch consists of (`out_id` is `None` while running).
+  final PlatformInt64 inId;
+  final PlatformInt64? outId;
+
+  /// The whole stretch, also if it reaches into other days, as unix seconds
+  /// and the UTC offset of each punch. `end_*` are `None` while running.
+  final PlatformInt64 startUnix;
+  final int startUtcOffsetSecs;
+  final PlatformInt64? endUnix;
+  final int? endUtcOffsetSecs;
+
   const SliceView({
     required this.start,
     required this.end,
@@ -160,6 +211,12 @@ class SliceView {
     required this.fromPreviousDay,
     required this.continuesNextDay,
     required this.running,
+    required this.inId,
+    this.outId,
+    required this.startUnix,
+    required this.startUtcOffsetSecs,
+    this.endUnix,
+    this.endUtcOffsetSecs,
   });
 
   @override
@@ -169,7 +226,13 @@ class SliceView {
       duration.hashCode ^
       fromPreviousDay.hashCode ^
       continuesNextDay.hashCode ^
-      running.hashCode;
+      running.hashCode ^
+      inId.hashCode ^
+      outId.hashCode ^
+      startUnix.hashCode ^
+      startUtcOffsetSecs.hashCode ^
+      endUnix.hashCode ^
+      endUtcOffsetSecs.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -181,7 +244,13 @@ class SliceView {
           duration == other.duration &&
           fromPreviousDay == other.fromPreviousDay &&
           continuesNextDay == other.continuesNextDay &&
-          running == other.running;
+          running == other.running &&
+          inId == other.inId &&
+          outId == other.outId &&
+          startUnix == other.startUnix &&
+          startUtcOffsetSecs == other.startUtcOffsetSecs &&
+          endUnix == other.endUnix &&
+          endUtcOffsetSecs == other.endUtcOffsetSecs;
 }
 
 /// One row of the week table: a day or the sum of the week.

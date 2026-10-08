@@ -33,6 +33,15 @@ pub struct SliceView {
     pub continues_next_day: bool,
     /// Still punched in; `end` is the current time.
     pub running: bool,
+    /// Ids of the punches this stretch consists of (`out_id` is `None` while running).
+    pub in_id: i64,
+    pub out_id: Option<i64>,
+    /// The whole stretch, also if it reaches into other days, as unix seconds
+    /// and the UTC offset of each punch. `end_*` are `None` while running.
+    pub start_unix: i64,
+    pub start_utc_offset_secs: i32,
+    pub end_unix: Option<i64>,
+    pub end_utc_offset_secs: Option<i32>,
 }
 
 pub struct DayView {
@@ -64,6 +73,12 @@ fn day_view(r: &DayReport) -> DayView {
                 from_previous_day: s.from_previous_day,
                 continues_next_day: s.continues_next_day,
                 running: s.running,
+                in_id: s.interval.in_id,
+                out_id: s.interval.out_id,
+                start_unix: s.interval.start.timestamp(),
+                start_utc_offset_secs: s.interval.start.offset().local_minus_utc(),
+                end_unix: s.interval.end.map(|e| e.timestamp()),
+                end_utc_offset_secs: s.interval.end.map(|e| e.offset().local_minus_utc()),
             })
             .collect(),
         pause_min: r.pause_min,
@@ -153,6 +168,17 @@ fn local_time(unix_secs: i64, utc_offset_secs: i32) -> Result<DateTime<FixedOffs
         .ok_or_else(|| format!("invalid time {unix_secs} / offset {utc_offset_secs}"))
 }
 
+fn optional_time(
+    unix_secs: Option<i64>,
+    utc_offset_secs: Option<i32>,
+) -> Result<Option<DateTime<FixedOffset>>, String> {
+    match (unix_secs, utc_offset_secs) {
+        (Some(t), Some(o)) => local_time(t, o).map(Some),
+        (None, None) => Ok(None),
+        _ => Err("time and offset must be given together".to_string()),
+    }
+}
+
 fn with_store<T>(f: impl FnOnce(&Store) -> crate::db::Result<T>) -> Result<T, String> {
     let guard = STORE.lock().map_err(|_| "database lock poisoned".to_string())?;
     let store = guard.as_ref().ok_or("database not initialised")?;
@@ -181,6 +207,38 @@ pub fn get_day(date: String, now_unix: i64, utc_offset_secs: i32) -> Result<DayV
     let date = parse_date(&date)?;
     let now = local_time(now_unix, utc_offset_secs)?;
     with_store(|s| s.get_day(date, now)).map(|r| day_view(&r))
+}
+
+/// Adds a stretch that was not punched. Without an end it is a running one,
+/// which is only possible as the last stretch.
+pub fn add_interval(
+    start_unix: i64,
+    start_utc_offset_secs: i32,
+    end_unix: Option<i64>,
+    end_utc_offset_secs: Option<i32>,
+) -> Result<(), String> {
+    let start = local_time(start_unix, start_utc_offset_secs)?;
+    let end = optional_time(end_unix, end_utc_offset_secs)?;
+    with_store(|s| s.add_interval(start, end))
+}
+
+/// Changes the times of the stretch made of the punches `in_id` and `out_id`.
+/// An overlap or a stop before the start is rejected and nothing is changed.
+pub fn update_interval(
+    in_id: i64,
+    out_id: Option<i64>,
+    start_unix: i64,
+    start_utc_offset_secs: i32,
+    end_unix: Option<i64>,
+    end_utc_offset_secs: Option<i32>,
+) -> Result<(), String> {
+    let start = local_time(start_unix, start_utc_offset_secs)?;
+    let end = optional_time(end_unix, end_utc_offset_secs)?;
+    with_store(|s| s.update_interval(in_id, out_id, start, end))
+}
+
+pub fn delete_interval(in_id: i64, out_id: Option<i64>) -> Result<(), String> {
+    with_store(|s| s.delete_interval(in_id, out_id))
 }
 
 /// The Monday-to-Sunday week containing `date`.
@@ -239,6 +297,11 @@ mod tests {
         assert_eq!(v.slices.len(), 2);
         assert_eq!((v.slices[0].start.as_str(), v.slices[0].end.as_str()), ("08:00", "17:00"));
         assert_eq!(v.slices[0].duration, "09h 00m");
+        assert_eq!(v.slices[0].start_unix, at("2026-10-08T08:00:00+02:00").timestamp());
+        assert_eq!(v.slices[0].start_utc_offset_secs, 7200);
+        assert_eq!(v.slices[0].end_unix, Some(at("2026-10-08T17:00:00+02:00").timestamp()));
+        assert!(v.slices[0].out_id.is_some());
+        assert!(v.slices[1].out_id.is_none() && v.slices[1].end_unix.is_none());
         assert_eq!(v.slices[1].duration, "01h 00m");
         assert!(v.slices[1].running);
         assert_eq!(v.slices[1].start, "23:00");
@@ -279,6 +342,13 @@ mod tests {
         assert_eq!(v.total.worked_text, "08h 00m");
         assert_eq!(v.total.diff_text, "-29h 00m");
         assert_eq!(v.total.decimal_hours_text, "8.00");
+    }
+
+    #[test]
+    fn time_and_offset_must_come_together() {
+        assert_eq!(optional_time(None, None).unwrap(), None);
+        assert!(optional_time(Some(0), None).is_err());
+        assert!(optional_time(None, Some(0)).is_err());
     }
 
     #[test]

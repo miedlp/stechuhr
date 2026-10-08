@@ -67,7 +67,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.11.1';
 
   @override
-  int get rustContentHash => 2104254687;
+  int get rustContentHash => 788965851;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -78,6 +78,18 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
 }
 
 abstract class RustLibApi extends BaseApi {
+  Future<void> crateApiTimelogAddInterval({
+    required PlatformInt64 startUnix,
+    required int startUtcOffsetSecs,
+    PlatformInt64? endUnix,
+    int? endUtcOffsetSecs,
+  });
+
+  Future<void> crateApiTimelogDeleteInterval({
+    required PlatformInt64 inId,
+    PlatformInt64? outId,
+  });
+
   String crateApiFormatterFormatDuration({
     required PlatformInt64 durationInMinutes,
   });
@@ -122,6 +134,15 @@ abstract class RustLibApi extends BaseApi {
     required String validFrom,
     required List<int> minutes,
   });
+
+  Future<void> crateApiTimelogUpdateInterval({
+    required PlatformInt64 inId,
+    PlatformInt64? outId,
+    required PlatformInt64 startUnix,
+    required int startUtcOffsetSecs,
+    PlatformInt64? endUnix,
+    int? endUtcOffsetSecs,
+  });
 }
 
 class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
@@ -133,6 +154,84 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   });
 
   @override
+  Future<void> crateApiTimelogAddInterval({
+    required PlatformInt64 startUnix,
+    required int startUtcOffsetSecs,
+    PlatformInt64? endUnix,
+    int? endUtcOffsetSecs,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_i_64(startUnix, serializer);
+          sse_encode_i_32(startUtcOffsetSecs, serializer);
+          sse_encode_opt_box_autoadd_i_64(endUnix, serializer);
+          sse_encode_opt_box_autoadd_i_32(endUtcOffsetSecs, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 1,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiTimelogAddIntervalConstMeta,
+        argValues: [startUnix, startUtcOffsetSecs, endUnix, endUtcOffsetSecs],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTimelogAddIntervalConstMeta => const TaskConstMeta(
+    debugName: "add_interval",
+    argNames: [
+      "startUnix",
+      "startUtcOffsetSecs",
+      "endUnix",
+      "endUtcOffsetSecs",
+    ],
+  );
+
+  @override
+  Future<void> crateApiTimelogDeleteInterval({
+    required PlatformInt64 inId,
+    PlatformInt64? outId,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_i_64(inId, serializer);
+          sse_encode_opt_box_autoadd_i_64(outId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 2,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiTimelogDeleteIntervalConstMeta,
+        argValues: [inId, outId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTimelogDeleteIntervalConstMeta =>
+      const TaskConstMeta(
+        debugName: "delete_interval",
+        argNames: ["inId", "outId"],
+      );
+
+  @override
   String crateApiFormatterFormatDuration({
     required PlatformInt64 durationInMinutes,
   }) {
@@ -141,7 +240,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_i_64(durationInMinutes, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 1)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 3)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_String,
@@ -176,7 +275,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 2,
+            funcId: 4,
             port: port_,
           );
         },
@@ -206,7 +305,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 3,
+            funcId: 5,
             port: port_,
           );
         },
@@ -240,7 +339,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4,
+            funcId: 6,
             port: port_,
           );
         },
@@ -269,7 +368,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 5,
+            funcId: 7,
             port: port_,
           );
         },
@@ -297,7 +396,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 6,
+            funcId: 8,
             port: port_,
           );
         },
@@ -324,7 +423,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 7,
+            funcId: 9,
             port: port_,
           );
         },
@@ -358,7 +457,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 8,
+            funcId: 10,
             port: port_,
           );
         },
@@ -392,7 +491,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 9,
+            funcId: 11,
             port: port_,
           );
         },
@@ -426,7 +525,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 10,
+            funcId: 12,
             port: port_,
           );
         },
@@ -460,7 +559,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 11,
+            funcId: 13,
             port: port_,
           );
         },
@@ -481,6 +580,63 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         argNames: ["validFrom", "minutes"],
       );
 
+  @override
+  Future<void> crateApiTimelogUpdateInterval({
+    required PlatformInt64 inId,
+    PlatformInt64? outId,
+    required PlatformInt64 startUnix,
+    required int startUtcOffsetSecs,
+    PlatformInt64? endUnix,
+    int? endUtcOffsetSecs,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_i_64(inId, serializer);
+          sse_encode_opt_box_autoadd_i_64(outId, serializer);
+          sse_encode_i_64(startUnix, serializer);
+          sse_encode_i_32(startUtcOffsetSecs, serializer);
+          sse_encode_opt_box_autoadd_i_64(endUnix, serializer);
+          sse_encode_opt_box_autoadd_i_32(endUtcOffsetSecs, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 14,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiTimelogUpdateIntervalConstMeta,
+        argValues: [
+          inId,
+          outId,
+          startUnix,
+          startUtcOffsetSecs,
+          endUnix,
+          endUtcOffsetSecs,
+        ],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTimelogUpdateIntervalConstMeta =>
+      const TaskConstMeta(
+        debugName: "update_interval",
+        argNames: [
+          "inId",
+          "outId",
+          "startUnix",
+          "startUtcOffsetSecs",
+          "endUnix",
+          "endUtcOffsetSecs",
+        ],
+      );
+
   @protected
   String dco_decode_String(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
@@ -491,6 +647,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   bool dco_decode_bool(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as bool;
+  }
+
+  @protected
+  int dco_decode_box_autoadd_i_32(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as int;
   }
 
   @protected
@@ -563,6 +725,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  int? dco_decode_opt_box_autoadd_i_32(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_i_32(raw);
+  }
+
+  @protected
   PlatformInt64? dco_decode_opt_box_autoadd_i_64(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_i_64(raw);
@@ -572,8 +740,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   SliceView dco_decode_slice_view(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 6)
-      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    if (arr.length != 12)
+      throw Exception('unexpected arr length: expect 12 but see ${arr.length}');
     return SliceView(
       start: dco_decode_String(arr[0]),
       end: dco_decode_String(arr[1]),
@@ -581,6 +749,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       fromPreviousDay: dco_decode_bool(arr[3]),
       continuesNextDay: dco_decode_bool(arr[4]),
       running: dco_decode_bool(arr[5]),
+      inId: dco_decode_i_64(arr[6]),
+      outId: dco_decode_opt_box_autoadd_i_64(arr[7]),
+      startUnix: dco_decode_i_64(arr[8]),
+      startUtcOffsetSecs: dco_decode_i_32(arr[9]),
+      endUnix: dco_decode_opt_box_autoadd_i_64(arr[10]),
+      endUtcOffsetSecs: dco_decode_opt_box_autoadd_i_32(arr[11]),
     );
   }
 
@@ -646,6 +820,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   bool sse_decode_bool(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return deserializer.buffer.getUint8() != 0;
+  }
+
+  @protected
+  int sse_decode_box_autoadd_i_32(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_i_32(deserializer));
   }
 
   @protected
@@ -743,6 +923,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  int? sse_decode_opt_box_autoadd_i_32(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_i_32(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   PlatformInt64? sse_decode_opt_box_autoadd_i_64(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -762,6 +953,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_fromPreviousDay = sse_decode_bool(deserializer);
     var var_continuesNextDay = sse_decode_bool(deserializer);
     var var_running = sse_decode_bool(deserializer);
+    var var_inId = sse_decode_i_64(deserializer);
+    var var_outId = sse_decode_opt_box_autoadd_i_64(deserializer);
+    var var_startUnix = sse_decode_i_64(deserializer);
+    var var_startUtcOffsetSecs = sse_decode_i_32(deserializer);
+    var var_endUnix = sse_decode_opt_box_autoadd_i_64(deserializer);
+    var var_endUtcOffsetSecs = sse_decode_opt_box_autoadd_i_32(deserializer);
     return SliceView(
       start: var_start,
       end: var_end,
@@ -769,6 +966,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       fromPreviousDay: var_fromPreviousDay,
       continuesNextDay: var_continuesNextDay,
       running: var_running,
+      inId: var_inId,
+      outId: var_outId,
+      startUnix: var_startUnix,
+      startUtcOffsetSecs: var_startUtcOffsetSecs,
+      endUnix: var_endUnix,
+      endUtcOffsetSecs: var_endUtcOffsetSecs,
     );
   }
 
@@ -839,6 +1042,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   void sse_encode_bool(bool self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     serializer.buffer.putUint8(self ? 1 : 0);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_i_32(int self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self, serializer);
   }
 
   @protected
@@ -935,6 +1144,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_opt_box_autoadd_i_32(int? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_i_32(self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_opt_box_autoadd_i_64(
     PlatformInt64? self,
     SseSerializer serializer,
@@ -956,6 +1175,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self.fromPreviousDay, serializer);
     sse_encode_bool(self.continuesNextDay, serializer);
     sse_encode_bool(self.running, serializer);
+    sse_encode_i_64(self.inId, serializer);
+    sse_encode_opt_box_autoadd_i_64(self.outId, serializer);
+    sse_encode_i_64(self.startUnix, serializer);
+    sse_encode_i_32(self.startUtcOffsetSecs, serializer);
+    sse_encode_opt_box_autoadd_i_64(self.endUnix, serializer);
+    sse_encode_opt_box_autoadd_i_32(self.endUtcOffsetSecs, serializer);
   }
 
   @protected
