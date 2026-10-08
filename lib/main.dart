@@ -16,6 +16,8 @@ double scaleFactorCallback(Size deviceSize) {
 
 Future<void> main() async {
   await RustLib.init();
+  // TODO PMi: Init and start sync thread
+  // TODO PMi: Init database handler
   runAppScaled(const StechuhrApp(), scaleFactor: scaleFactorCallback);
 }
 

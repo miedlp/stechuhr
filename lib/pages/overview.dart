@@ -31,11 +31,24 @@ class _OverviewPageState extends State<OverviewPage> {
   
   bool started = false;
 
+  // TODO PMi: only handle strings in the frontend?
   Duration goalTimeDay = Duration(hours: 8, minutes: 0);
   Duration goalTimeWeek = Duration(hours: 40, minutes: 0);
   Duration goalTimeMonth = Duration(hours: 160, minutes: 0);
 
   DateTimeFieldPickerPlatform platform = DateTimeFieldPickerPlatform.material;
+
+  void buttonPress (bool start) async {
+    // TODO PMi: Interface to Rust logic
+    setState(() {
+      started = start;
+      //selectedDate = DateTime.now();
+      //recordedTimeDay = 
+      //recordedTimeWeek = 
+      //recordedTimeMonth
+      //tablerows = 
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -43,24 +56,16 @@ class _OverviewPageState extends State<OverviewPage> {
     var recordedTimeWeek = Duration(hours: 37, minutes: 0);
     var recordedTimeMonth = Duration(hours: 148, minutes: 0);
     var tablerows = [
-                      TableRow(children: [Text('12:00'), Text('17:00')]),
-                      TableRow(children: [Text('08:00'), Text('17:00')]),
-                      TableRow(children: [Text('08:00'), Text('17:00')]),
-                      TableRow(children: [Text('08:00'), Text('17:00')]),
-                      TableRow(children: [Text('08:00'), Text('17:00')]),
-                      TableRow(children: [Text('08:00'), Text('17:00')]),
-                      TableRow(children: [Text('08:00'), Text('17:00')]),
-                      TableRow(children: [Text('08:00'), Text('17:00')]),
-                      TableRow(children: [Text('08:00'), Text('17:00')]),
-                      TableRow(children: [Text('08:00'), Text('17:00')]),
-                      TableRow(children: [Text('08:00'), Text('17:00')]),
-                      TableRow(children: [Text('08:00'), Text('17:00')]),
-                      TableRow(children: [Text('08:00'), Text('17:00')]),
-                      TableRow(children: [Text('08:00'), Text('17:00')]),
-                      TableRow(children: [Text('08:00'), Text('17:00')]),
-                      TableRow(children: [Text('08:00'), Text('17:00')]),
+                      TableRow(children: [Text('07:00'), Text('10:30')]),
+                      TableRow(children: [Text('11:12'), Text('12:00')]),
+                      TableRow(children: [Text('12:33'), Text('15:10')]),
+                      TableRow(children: [Text('17:04'), Text('19:22')]),
+                      TableRow(children: [Text('22:00'), Text('00:13<br>(next day)')]),
                     ];
 
+    // TODO PMi: regular sanitizing check
+    // State update every minute: if selected date is today then recalculate the time
+    // logged.
     return Scaffold(
       body: SafeArea(
         child: Column(
@@ -70,18 +75,10 @@ class _OverviewPageState extends State<OverviewPage> {
             DynamicSpacing(),
             ButtonRow(
               onPressedStart: started ? null : () {
-                  // TODO PMi: Interface to Rust logic
-                  setState(() {
-                    started = true;
-                    selectedDate = DateTime.now();
-                });
+                buttonPress(true);
               },
               onPressedStop: started ? () {
-                  // TODO PMi: Interface to Rust logic
-                  setState(() {
-                    started = false;
-                    selectedDate = DateTime.now();
-                });
+                buttonPress(false);
               } : null
             ),
             DynamicSpacing(),
@@ -107,6 +104,7 @@ class _OverviewPageState extends State<OverviewPage> {
             TimeLog(tablerows: tablerows,),
             DynamicSpacing(),
             StatsTable(
+              // TODO PMi: do formatting and calculation in backend and only handle strings in the frontend?
               recordedTimeDay:    formatDuration(durationInMinutes: recordedTimeDay.inMinutes), 
               recordedTimeWeek:   formatDuration(durationInMinutes: recordedTimeWeek.inMinutes), 
               recordedTimeMonth:  formatDuration(durationInMinutes: recordedTimeMonth.inMinutes), 
@@ -137,19 +135,6 @@ class _OverviewPageState extends State<OverviewPage> {
             ListTile(
               title: Text('Set Weekly Time Goal'),
               onTap: () async {
-                // TODO PMi: Navigate to settings page
-                Navigator.pop(context);
-
-                //InkWell(
-                //  onTap: () async {
-                //    _showGoalPicker();
-                //  },
-                //  child: Text(
-                //    'Diff to date',
-                //    style: TextStyle(color: Colors.blueAccent),
-                //  ),
-                //);
-
                 final tmpGoalTimeWeek =
                     await showDurationPicker(
                       context: context,
@@ -159,7 +144,9 @@ class _OverviewPageState extends State<OverviewPage> {
                       lowerBound: const Duration(seconds: 0),
                     ) ??
                     Duration(hours: 37);
+                // TODO PMi: Update setting in backend
                 setState(() {
+                  // TODO PMi: move calculations to backend?
                   var hoursPerDay = tmpGoalTimeWeek.inHours ~/ 5;
                   var minutesPerDay =
                       (tmpGoalTimeWeek.inMinutes - (hoursPerDay * 5 * 60)) ~/ 5;
