@@ -114,6 +114,75 @@ void main() {
     expect(w.total.decimalHoursText, '11.00');
   });
 
+  testWidgets('editing, adding and deleting stretches', (tester) async {
+    final now = at(2025, 4, 20, 12, 0);
+    Future<void> add(String from, String to) {
+      final f = from.split(':').map(int.parse).toList();
+      final t = to.split(':').map(int.parse).toList();
+      return addInterval(
+          startUnix: at(2025, 4, 7, f[0], f[1]),
+          startUtcOffsetSecs: offset,
+          endUnix: at(2025, 4, 7, t[0], t[1]),
+          endUtcOffsetSecs: offset);
+    }
+
+    Future<void> update(SliceView s, {int? start, int? end}) => updateInterval(
+          inId: s.inId,
+          outId: s.outId,
+          startUnix: start ?? s.startUnix,
+          startUtcOffsetSecs: s.startUtcOffsetSecs,
+          endUnix: end ?? s.endUnix,
+          endUtcOffsetSecs: (end ?? s.endUnix) == null
+              ? null
+              : (s.endUtcOffsetSecs ?? offset),
+        );
+
+    await add('08:00', '12:00');
+    await add('13:00', '17:00');
+    var d = await dayAt('2025-04-07', now);
+    expect(d.workedText, '08h 00m');
+
+    // Correct a time.
+    await update(d.slices[0], end: at(2025, 4, 7, 12, 30));
+    d = await dayAt('2025-04-07', now);
+    expect(d.slices[0].end, '12:30');
+    expect(d.workedText, '08h 30m');
+
+    // An overlap is rejected with a readable reason and changes nothing.
+    await expectLater(
+        update(d.slices[0], end: at(2025, 4, 7, 14, 0)),
+        throwsA(predicate((e) => e.toString().contains('overlap'))));
+    expect((await dayAt('2025-04-07', now)).workedText, '08h 30m');
+
+    // Stop before start is rejected too.
+    await expectLater(update(d.slices[0], start: at(2025, 4, 7, 13, 0)),
+        throwsA(anything));
+
+    // Insert a forgotten stretch between the two, then delete it again.
+    await add('12:45', '12:55');
+    d = await dayAt('2025-04-07', now);
+    expect(d.slices.map((s) => s.start), ['08:00', '12:45', '13:00']);
+    await deleteInterval(inId: d.slices[1].inId, outId: d.slices[1].outId);
+    d = await dayAt('2025-04-07', now);
+    expect(d.slices.map((s) => s.start), ['08:00', '13:00']);
+
+    // Make the last stretch running (it is the last one, so this is valid),
+    // and stop it again.
+    await updateInterval(
+        inId: d.slices[1].inId,
+        outId: d.slices[1].outId,
+        startUnix: d.slices[1].startUnix,
+        startUtcOffsetSecs: offset,
+        endUnix: null,
+        endUtcOffsetSecs: null);
+    expect(await isPunchedIn(), isTrue);
+    d = await dayAt('2025-04-07', at(2025, 4, 7, 18, 0));
+    expect(d.slices.last.running, isTrue);
+    expect(d.workedText, '09h 30m'); // 4h30 + 13:00 until the 18:00 "now"
+    await update(d.slices.last, end: at(2025, 4, 7, 17, 0));
+    expect(await isPunchedIn(), isFalse);
+  });
+
   testWidgets('UI: punch in and out, then see it in the day view',
       (tester) async {
     tester.view.physicalSize = const Size(375, 812);

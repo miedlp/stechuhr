@@ -200,4 +200,159 @@ void main() {
     await tester.pumpAndSettle();
     expect(api.calls.last, 'getWeek(${dateKey(today)})');
   });
+
+  group('Editing times in the day view', () {
+    // One finished stretch 08:00-09:30 and the day view open.
+    Future<void> openDayWithOneStretch(WidgetTester tester) async {
+      await pumpApp(tester);
+      await tester.tap(buttonFinder('Start'));
+      await tester.pumpAndSettle();
+      await tester.tap(buttonFinder('Stop'));
+      await tester.pumpAndSettle();
+      api.calls.clear();
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Day view'));
+      await tester.pumpAndSettle();
+    }
+
+    // "Start"/"Stop" also appear in the log table's header behind the dialog.
+    Finder inDialog(String text) =>
+        find.descendant(of: find.byType(AlertDialog), matching: find.text(text));
+
+    final s0800 = FakeRustLibApi.unix0800;
+    final s0930 = FakeRustLibApi.unix0930;
+
+    testWidgets('saving without changes keeps the exact stored times',
+        (tester) async {
+      await openDayWithOneStretch(tester);
+
+      await tester.tap(find.text('08:00'));
+      await tester.pumpAndSettle();
+      expect(find.text('Edit time'), findsOneWidget);
+
+      // Open and confirm both pickers without changing anything.
+      await tester.tap(inDialog('Start'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('OK')); // date
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('OK')); // time
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+
+      expect(api.calls, ['updateInterval(1, 2, $s0800, 7200, $s0930, 7200)']);
+    });
+
+    testWidgets('changing the stop time sends the new time', (tester) async {
+      await openDayWithOneStretch(tester);
+      await tester.tap(find.text('08:00'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(inDialog('Stop'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('OK')); // keep the date
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.keyboard_outlined));
+      await tester.pumpAndSettle();
+      final fields = find.byType(TextField);
+      await tester.enterText(fields.at(0), '10');
+      await tester.enterText(fields.at(1), '15');
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+
+      // Start untouched; stop is the phone's local 10:15 on the shown date,
+      // which the dialog showed in the punch's own offset (UTC+2).
+      final call = api.calls.single;
+      expect(call, startsWith('updateInterval(1, 2, $s0800, 7200, '));
+      final stop = DateTime(2026, 10, 8, 10, 15);
+      expect(call, endsWith(
+          ', ${stop.millisecondsSinceEpoch ~/ 1000}, ${stop.timeZoneOffset.inSeconds})'));
+    });
+
+    testWidgets('cancel changes nothing', (tester) async {
+      await openDayWithOneStretch(tester);
+      await tester.tap(find.text('08:00'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+
+      expect(api.calls, isEmpty);
+      expect(find.text('Edit time'), findsNothing);
+    });
+
+    testWidgets('deleting asks for confirmation', (tester) async {
+      await openDayWithOneStretch(tester);
+      await tester.tap(find.text('08:00'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Delete'));
+      await tester.pumpAndSettle();
+      expect(find.text('Delete this time?'), findsOneWidget);
+      await tester.tap(find.text('Keep'));
+      await tester.pumpAndSettle();
+      expect(api.calls, isEmpty);
+      expect(find.text('Edit time'), findsOneWidget);
+
+      await tester.tap(find.text('Delete'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(TextButton, 'Delete').last);
+      await tester.pumpAndSettle();
+
+      expect(api.calls, ['deleteInterval(1, 2)']);
+      expect(find.text('No time recorded on this day'), findsOneWidget);
+    });
+
+    testWidgets('a stretch can be marked as still running', (tester) async {
+      await openDayWithOneStretch(tester);
+      await tester.tap(find.text('08:00'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byType(Switch));
+      await tester.pumpAndSettle();
+      expect(inDialog('Stop'), findsNothing, reason: 'no stop while running');
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+
+      expect(api.calls, ['updateInterval(1, 2, $s0800, 7200, null, null)']);
+      expect(find.text('running'), findsOneWidget);
+    });
+
+    testWidgets('adding a time offers 08:00-09:00 on the shown day',
+        (tester) async {
+      await openDayWithOneStretch(tester);
+      await tester.tap(find.text('Add time'));
+      await tester.pumpAndSettle();
+      expect(find.text('Add time'), findsNWidgets(2)); // button + dialog title
+      expect(find.text('Delete'), findsNothing);
+
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+
+      final today = DateTime.now();
+      final start = DateTime(today.year, today.month, today.day, 8);
+      final end = DateTime(today.year, today.month, today.day, 9);
+      int u(DateTime d) => d.millisecondsSinceEpoch ~/ 1000;
+      expect(api.calls.single,
+          'addInterval(${u(start)}, ${start.timeZoneOffset.inSeconds}, '
+          '${u(end)}, ${end.timeZoneOffset.inSeconds})');
+      expect(find.text('Duration'), findsOneWidget);
+      expect(find.text('01h 00m'), findsOneWidget);
+    });
+
+    testWidgets('a rejected edit shows the reason and keeps the list',
+        (tester) async {
+      await openDayWithOneStretch(tester);
+      api.failNext = 'the times would overlap other punches';
+      await tester.tap(find.text('08:00'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('the times would overlap other punches'),
+          findsOneWidget);
+      expect(find.text('09:30'), findsOneWidget);
+    });
+  });
 }

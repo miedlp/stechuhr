@@ -24,6 +24,8 @@ class FakeRustLibApi implements RustLibApi {
   void reset() {
     punchedIn = false;
     slices.clear();
+    nextId = 1;
+    failNext = null;
     pauseMin = 0;
     targetOverride = null;
     schedule
@@ -47,6 +49,55 @@ class FakeRustLibApi implements RustLibApi {
   @override
   Future<bool> crateApiTimelogIsPunchedIn() async => punchedIn;
 
+  /// Fixed instants for the punches made through the UI: 08:00 and 09:30 at
+  /// UTC+2 on an arbitrary day.
+  static final unix0800 =
+      DateTime.utc(2026, 10, 8, 6, 0).millisecondsSinceEpoch ~/ 1000;
+  static final unix0930 = unix0800 + 90 * 60;
+  int nextId = 1;
+
+  /// When set, the next add/update/delete fails with this message.
+  String? failNext;
+
+  String _hm(int unix, int offset) {
+    final d = DateTime.fromMillisecondsSinceEpoch(unix * 1000, isUtc: true)
+        .add(Duration(seconds: offset));
+    return '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+  }
+
+  SliceView slice({
+    required int inId,
+    int? outId,
+    required int startUnix,
+    int startOffset = 7200,
+    int? endUnix,
+    int? endOffset,
+  }) {
+    final minutes = endUnix == null ? 0 : (endUnix - startUnix) ~/ 60;
+    return SliceView(
+      start: _hm(startUnix, startOffset),
+      end: endUnix == null ? _hm(startUnix, startOffset) : _hm(endUnix, endOffset ?? 7200),
+      duration: _f(minutes),
+      fromPreviousDay: false,
+      continuesNextDay: false,
+      running: endUnix == null,
+      inId: inId,
+      outId: outId,
+      startUnix: startUnix,
+      startUtcOffsetSecs: startOffset,
+      endUnix: endUnix,
+      endUtcOffsetSecs: endUnix == null ? null : (endOffset ?? 7200),
+    );
+  }
+
+  void _maybeFail() {
+    final f = failNext;
+    if (f != null) {
+      failNext = null;
+      throw f;
+    }
+  }
+
   @override
   Future<void> crateApiTimelogPunch({
     required bool isIn,
@@ -56,14 +107,64 @@ class FakeRustLibApi implements RustLibApi {
     calls.add('punch(${isIn ? 'in' : 'out'})');
     punchedIn = isIn;
     if (isIn) {
-      slices.add(const SliceView(
-          start: '08:00', end: '08:00', duration: '00h 00m',
-          fromPreviousDay: false, continuesNextDay: false, running: true));
+      slices.add(slice(inId: nextId++, startUnix: unix0800));
     } else {
-      slices[slices.length - 1] = const SliceView(
-          start: '08:00', end: '09:30', duration: '01h 30m',
-          fromPreviousDay: false, continuesNextDay: false, running: false);
+      final r = slices.last;
+      slices[slices.length - 1] = slice(
+          inId: r.inId, outId: nextId++, startUnix: r.startUnix, endUnix: unix0930);
     }
+  }
+
+  @override
+  Future<void> crateApiTimelogAddInterval({
+    required int startUnix,
+    required int startUtcOffsetSecs,
+    int? endUnix,
+    int? endUtcOffsetSecs,
+  }) async {
+    calls.add('addInterval($startUnix, $startUtcOffsetSecs, $endUnix, $endUtcOffsetSecs)');
+    _maybeFail();
+    slices.add(slice(
+        inId: nextId++,
+        outId: endUnix == null ? null : nextId++,
+        startUnix: startUnix,
+        startOffset: startUtcOffsetSecs,
+        endUnix: endUnix,
+        endOffset: endUtcOffsetSecs));
+  }
+
+  @override
+  Future<void> crateApiTimelogUpdateInterval({
+    required int inId,
+    int? outId,
+    required int startUnix,
+    required int startUtcOffsetSecs,
+    int? endUnix,
+    int? endUtcOffsetSecs,
+  }) async {
+    calls.add(
+        'updateInterval($inId, $outId, $startUnix, $startUtcOffsetSecs, $endUnix, $endUtcOffsetSecs)');
+    _maybeFail();
+    final i = slices.indexWhere((r) => r.inId == inId);
+    slices[i] = slice(
+        inId: inId,
+        outId: outId ?? (endUnix == null ? null : nextId++),
+        startUnix: startUnix,
+        startOffset: startUtcOffsetSecs,
+        endUnix: endUnix,
+        endOffset: endUtcOffsetSecs);
+    punchedIn = endUnix == null;
+  }
+
+  @override
+  Future<void> crateApiTimelogDeleteInterval({
+    required int inId,
+    int? outId,
+  }) async {
+    calls.add('deleteInterval($inId, $outId)');
+    _maybeFail();
+    slices.removeWhere((r) => r.inId == inId);
+    punchedIn = slices.isNotEmpty && slices.last.running;
   }
 
   @override
