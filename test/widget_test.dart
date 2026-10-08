@@ -2,28 +2,49 @@
 //
 // SPDX-License-Identifier: EUPL-1.2
 
-//import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:stechuhr/main.dart';
+import 'package:stechuhr/src/rust/frb_generated.dart';
+import 'package:stechuhr/widgets/buttons.dart';
+
+class MockRustLibApi implements RustLibApi {
+  @override
+  String crateApiFormatterFormatDuration({required int durationInMinutes}) =>
+      '${durationInMinutes}m';
+
+  @override
+  Future<void> crateApiFormatterInitApp() async {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 void main() {
-  testWidgets('Diff to Goal Smoke Test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
+  setUpAll(() => RustLib.initMock(api: MockRustLibApi()));
+
+  testWidgets('Start/Stop buttons toggle each other', (tester) async {
+    tester.view.physicalSize = const Size(375, 812);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
     await tester.pumpWidget(const StechuhrApp());
 
-    // TODO PMi: Verify that the Diff to Goal setting is working.
+    // The table header also contains "Start"/"Stop", so scope to the buttons.
+    Finder buttonFinder(String label) => find.ancestor(
+        of: find.text(label),
+        matching: find.byType(StyledButton));
+    StyledButton button(String label) =>
+        tester.widget<StyledButton>(buttonFinder(label));
 
-    //// Verify that our counter starts at 0.
-    //expect(find.text('0'), findsOneWidget);
-    //expect(find.text('1'), findsNothing);
+    expect(button('Start').onPressed, isNotNull);
+    expect(button('Stop').onPressed, isNull);
 
-    //// Tap the '+' icon and trigger a frame.
-    //await tester.tap(find.byIcon(Icons.add));
-    //await tester.pump();
+    await tester.tap(buttonFinder('Start'));
+    await tester.pump();
 
-    //// Verify that our counter has incremented.
-    //expect(find.text('0'), findsNothing);
-    //expect(find.text('1'), findsOneWidget);
+    expect(button('Start').onPressed, isNull);
+    expect(button('Stop').onPressed, isNotNull);
   });
 }
