@@ -44,9 +44,10 @@ class _OverviewPageState extends State<OverviewPage> {
   Future<void> _refresh() async {
     final isIn = await isPunchedIn();
     final day = await getDay(
-        date: dateKey(DateTime.now()),
-        nowUnix: nowUnix(),
-        utcOffsetSecs: utcOffsetSecs());
+      date: dateKey(DateTime.now()),
+      nowUnix: nowUnix(),
+      utcOffsetSecs: utcOffsetSecs(),
+    );
     if (mounted) {
       setState(() {
         punchedIn = isIn;
@@ -57,26 +58,35 @@ class _OverviewPageState extends State<OverviewPage> {
 
   Future<void> _punch(bool isIn) async {
     try {
-      await punch(isIn: isIn, nowUnix: nowUnix(), utcOffsetSecs: utcOffsetSecs());
+      await punch(
+        isIn: isIn,
+        nowUnix: nowUnix(),
+        utcOffsetSecs: utcOffsetSecs(),
+      );
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('Could not punch: $e')));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Could not punch: $e')));
       }
     }
     await _refresh();
   }
 
   Future<void> _openDay() async {
-    await Navigator.push(context,
-        MaterialPageRoute(builder: (_) => DayPage(initialDate: DateTime.now())));
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => DayPage(initialDate: DateTime.now())),
+    );
     await _refresh();
   }
 
   Future<void> _openSchedule() async {
     Navigator.pop(context); // close the drawer
     final saved = await Navigator.push<bool>(
-        context, MaterialPageRoute(builder: (_) => const SchedulePage()));
+      context,
+      MaterialPageRoute(builder: (_) => const SchedulePage()),
+    );
     if (saved == true) await _refresh();
   }
 
@@ -94,28 +104,40 @@ class _OverviewPageState extends State<OverviewPage> {
           ),
         ),
       ),
+      // On wide windows (desktop) keep a phone-like column; the clock grows
+      // with the width and would otherwise push the content out of view.
       body: SafeArea(
-        child: Column(
-          children: [
-            DynamicSpacing(),
-            ClockRow(),
-            DynamicSpacing(),
-            ButtonRow(
-              onPressedStart: punchedIn ? null : () => _punch(true),
-              onPressedStop: punchedIn ? () => _punch(false) : null,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Column(
+              children: [
+                DynamicSpacing(),
+                ClockRow(),
+                DynamicSpacing(),
+                ButtonRow(
+                  onPressedStart: punchedIn ? null : () => _punch(true),
+                  onPressedStop: punchedIn ? () => _punch(false) : null,
+                ),
+                DynamicSpacing(),
+                if (day != null) ...[
+                  Text(
+                    punchedIn ? 'Today (punched in)' : 'Today',
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 8),
+                  Text('Recorded ${day.workedText} of ${day.targetText}'),
+                  Text('Difference to target ${day.diffText}'),
+                ],
+                DynamicSpacing(),
+                OutlinedButton(
+                  onPressed: _openDay,
+                  child: const Text('Day view'),
+                ),
+                DynamicSpacing(),
+              ],
             ),
-            DynamicSpacing(),
-            if (day != null) ...[
-              Text(punchedIn ? 'Today (punched in)' : 'Today',
-                  style: const TextStyle(fontWeight: FontWeight.bold)),
-              const SizedBox(height: 8),
-              Text('Recorded ${day.workedText} of ${day.targetText}'),
-              Text('Difference to target ${day.diffText}'),
-            ],
-            DynamicSpacing(),
-            OutlinedButton(onPressed: _openDay, child: const Text('Day view')),
-            DynamicSpacing(),
-          ],
+          ),
         ),
       ),
       drawer: Drawer(
