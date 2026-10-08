@@ -5,6 +5,8 @@
 import 'dart:typed_data';
 
 import 'package:stechuhr/src/rust/api/timelog.dart';
+import 'package:intl/intl.dart';
+
 import 'package:stechuhr/src/rust/frb_generated.dart';
 import 'package:stechuhr/util/time.dart';
 
@@ -88,6 +90,49 @@ class FakeRustLibApi implements RustLibApi {
       workedText: _f(w),
       diffText: _f(w - target),
       decimalHoursText: (w / 60).toStringAsFixed(2),
+    );
+  }
+
+  /// Seven empty days starting on the Monday of the week containing [date].
+  @override
+  Future<WeekView> crateApiTimelogGetWeek({
+    required String date,
+    required int nowUnix,
+    required int utcOffsetSecs,
+  }) async {
+    calls.add('getWeek($date)');
+    final d = DateTime.parse(date);
+    final monday = DateTime(d.year, d.month, d.day - (d.weekday - 1));
+    WeekRowView row(DateTime day, int target) => WeekRowView(
+          label: DateFormat('E d').format(day),
+          date: dateKey(day),
+          pauseText: _f(0),
+          targetText: _f(target),
+          workedText: _f(0),
+          diffText: _f(-target),
+          decimalHoursText: '0.00',
+        );
+    final days = [
+      for (var i = 0; i < 7; i++)
+        row(DateTime(monday.year, monday.month, monday.day + i),
+            i < 5 ? 444 : 0)
+    ];
+    final sunday = DateTime(monday.year, monday.month, monday.day + 6);
+    return WeekView(
+      isoWeek: 41,
+      isoYear: 2026,
+      firstDate: dateKey(monday),
+      lastDate: dateKey(sunday),
+      days: days,
+      total: WeekRowView(
+        label: 'Sum',
+        date: '',
+        pauseText: _f(0),
+        targetText: _f(5 * 444),
+        workedText: _f(0),
+        diffText: _f(-5 * 444),
+        decimalHoursText: '0.00',
+      ),
     );
   }
 

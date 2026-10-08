@@ -4,9 +4,11 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/intl.dart';
 
 import 'package:stechuhr/main.dart';
 import 'package:stechuhr/src/rust/frb_generated.dart';
+import 'package:stechuhr/util/time.dart';
 import 'package:stechuhr/widgets/buttons.dart';
 
 import 'fake_rust_api.dart';
@@ -135,5 +137,67 @@ void main() {
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
     expect(api.calls.single, startsWith('setTargetSchedule('));
+  });
+
+  testWidgets('Week view lists all seven days and the sum', (tester) async {
+    await pumpApp(tester);
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Week view'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Week 41'), findsOneWidget);
+    final now = DateTime.now();
+    for (var i = 0; i < 7; i++) {
+      final day = DateTime(now.year, now.month, now.day - (now.weekday - 1) + i);
+      expect(find.text(DateFormat('E d').format(day)), findsOneWidget);
+    }
+    expect(find.text('Sum'), findsOneWidget);
+    expect(find.text('07h 24m'), findsNWidgets(5)); // Mon-Fri targets
+    expect(find.text('37h 00m'), findsOneWidget); // weekly target in the sum
+    expect(find.text('-37h 00m'), findsOneWidget); // weekly difference
+  });
+
+  testWidgets('Week view: tapping a day opens it in the day view',
+      (tester) async {
+    await pumpApp(tester);
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Week view'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text(DateFormat('E d').format(
+        DateTime.now().subtract(Duration(days: DateTime.now().weekday - 1)))));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Day view'), findsOneWidget); // app bar title
+    expect(find.text('Recorded (decimal)'), findsOneWidget);
+  });
+
+  testWidgets('Day view links to the week of the shown day', (tester) async {
+    await pumpApp(tester);
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Day view'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Previous day'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Week view'));
+    await tester.pumpAndSettle();
+
+    final prev = DateTime.now().subtract(const Duration(days: 1));
+    expect(api.calls.last, 'getWeek(${dateKey(prev)})');
+    expect(find.text('Sum'), findsOneWidget);
+  });
+
+  testWidgets('Week view navigates between weeks', (tester) async {
+    await pumpApp(tester);
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Week view'));
+    await tester.pumpAndSettle();
+    final today = DateTime.now();
+
+    await tester.tap(find.byTooltip('Previous week'));
+    await tester.pumpAndSettle();
+    expect(api.calls.last,
+        'getWeek(${dateKey(DateTime(today.year, today.month, today.day - 7))})');
+
+    await tester.tap(find.byTooltip('Next week'));
+    await tester.pumpAndSettle();
+    expect(api.calls.last, 'getWeek(${dateKey(today)})');
   });
 }

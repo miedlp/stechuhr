@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 
 import 'package:stechuhr/pages/day.dart';
 import 'package:stechuhr/pages/schedule.dart';
+import 'package:stechuhr/pages/week.dart';
 import 'package:stechuhr/src/rust/api/timelog.dart';
 import 'package:stechuhr/util/time.dart';
 import 'package:stechuhr/widgets/buttons.dart';
@@ -81,6 +82,12 @@ class _OverviewPageState extends State<OverviewPage> {
     await _refresh();
   }
 
+  Future<void> _openWeek() async {
+    await Navigator.push(context,
+        MaterialPageRoute(builder: (_) => WeekPage(initialDate: DateTime.now())));
+    await _refresh();
+  }
+
   Future<void> _openSchedule() async {
     Navigator.pop(context); // close the drawer
     final saved = await Navigator.push<bool>(
@@ -125,9 +132,19 @@ class _OverviewPageState extends State<OverviewPage> {
                   Text('Difference to target ${day.diffText}'),
                 ],
                 DynamicSpacing(),
-                OutlinedButton(
-                  onPressed: _openDay,
-                  child: const Text('Day view'),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    OutlinedButton(
+                      onPressed: _openDay,
+                      child: const Text('Day view'),
+                    ),
+                    const SizedBox(width: 16),
+                    OutlinedButton(
+                      onPressed: _openWeek,
+                      child: const Text('Week view'),
+                    ),
+                  ],
                 ),
                 DynamicSpacing(),
               ],

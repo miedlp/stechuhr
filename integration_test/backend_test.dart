@@ -93,6 +93,25 @@ void main() {
         [480, 480, 480, 480, 480, 0, 0]);
     expect(await getTargetSchedule(date: '2025-03-13'),
         [444, 444, 444, 444, 444, 0, 0]);
+
+    // The week of 2025-03-10..16 sees the above: Wed 12 (9h with the pause),
+    // Thu 13 (2h), and the schedule change on Fri 14 (8h target).
+    final w = await getWeek(
+        date: '2025-03-15', nowUnix: later, utcOffsetSecs: offset);
+    expect((w.isoYear, w.isoWeek), (2025, 11));
+    expect((w.firstDate, w.lastDate), ('2025-03-10', '2025-03-16'));
+    expect(w.days.map((d) => d.label),
+        ['Mon 10', 'Tue 11', 'Wed 12', 'Thu 13', 'Fri 14', 'Sat 15', 'Sun 16']);
+    expect(w.days[2].workedText, '09h 00m');
+    expect(w.days[2].pauseText, '00h 30m');
+    expect(w.days[3].workedText, '02h 00m');
+    expect(w.days[4].targetText, '08h 00m');
+    expect(w.total.label, 'Sum');
+    expect(w.total.workedText, '11h 00m');
+    // Targets: 4 x 07h 24m (Mon-Thu) + 08h (Fri, new schedule) = 37h 36m.
+    expect(w.total.targetText, '37h 36m');
+    expect(w.total.diffText, '-26h 36m');
+    expect(w.total.decimalHoursText, '11.00');
   });
 
   testWidgets('UI: punch in and out, then see it in the day view',

@@ -9,6 +9,7 @@ import 'package:duration_picker/duration_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import 'package:stechuhr/pages/week.dart';
 import 'package:stechuhr/src/rust/api/timelog.dart';
 import 'package:stechuhr/util/time.dart';
 import 'package:stechuhr/widgets/day_summary.dart';
@@ -93,7 +94,19 @@ class _DayPageState extends State<DayPage> {
   Widget build(BuildContext context) {
     final v = view;
     return Scaffold(
-      appBar: AppBar(title: const Text('Day view')),
+      appBar: AppBar(
+        title: const Text('Day view'),
+        actions: [
+          IconButton(
+            tooltip: 'Week view',
+            icon: const Icon(Icons.calendar_view_week),
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => WeekPage(initialDate: date)),
+            ),
+          ),
+        ],
+      ),
       body: ListView(
         padding: const EdgeInsets.all(16.0),
         children: [
