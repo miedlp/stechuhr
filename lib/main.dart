@@ -3,9 +3,12 @@
 // SPDX-License-Identifier: EUPL-1.2
 
 import 'package:flutter/material.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 import "package:scaled_app/scaled_app.dart";
 
 import 'package:stechuhr/pages/overview.dart';
+import 'package:stechuhr/src/rust/api/timelog.dart';
 import 'package:stechuhr/src/rust/frb_generated.dart';
 
 double scaleFactorCallback(Size deviceSize) {
@@ -14,9 +17,11 @@ double scaleFactorCallback(Size deviceSize) {
 }
 
 Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
   await RustLib.init();
-  // TODO PMi: Init and start sync thread
-  // TODO PMi: Init database handler
+  final dir = await getApplicationSupportDirectory();
+  await initStore(dbPath: p.join(dir.path, 'stechuhr.sqlite'));
+  // TODO PMi: Init and start sync
   runAppScaled(const StechuhrApp(), scaleFactor: scaleFactorCallback);
 }
 
