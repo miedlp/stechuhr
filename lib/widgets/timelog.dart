@@ -4,74 +4,45 @@
 
 import 'package:flutter/material.dart';
 
-import 'package:stechuhr/widgets/dynamicspacing.dart';
+import 'package:stechuhr/src/rust/api/timelog.dart';
 
+/// The punched stretches of one day: start, stop and duration.
 class TimeLog extends StatelessWidget {
-  const TimeLog({super.key,
-                 required this.tablerows}) : super();
+  const TimeLog({super.key, required this.slices});
 
-  final List<TableRow> tablerows;
+  final List<SliceView> slices;
+
+  static const _header = TextStyle(fontWeight: FontWeight.bold);
 
   @override
   Widget build(BuildContext context) {
-    return Column(
+    if (slices.isEmpty) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 16.0),
+        child: Center(child: Text('No time recorded on this day')),
+      );
+    }
+    return Table(
       children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: 16.0,
-            vertical: 10.0,
-          ),
-          child: SizedBox(
-            height: 100,
-            child: Column(
-              children: [
-                // Header row (not scrollable)
-                Row(
-                  children: [
-                    DynamicSpacing(flex: 2),
-                    Expanded(
-                      flex: 1,
-                      child: Text(
-                        'Start',
-                        style: TextStyle(fontWeight: FontWeight.bold),
-                        textAlign: TextAlign.center,
-                      ),
-                    ),
-                    DynamicSpacing(),
-                    Expanded(
-                      flex: 1,
-                      child: Text(
-                        'Stop',
-                        style: TextStyle(fontWeight: FontWeight.bold),
-                        textAlign: TextAlign.center,
-                      ),
-                    ),
-                    DynamicSpacing(flex: 2),
-                  ],
-                ),
-                // Scrollable data rows
-                Expanded(
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.vertical,
-                    child: Row(
-                      children: [
-                        DynamicSpacing(flex: 2),
-                        Expanded(
-                          flex: 4,
-                          child: Table(
-                            children: tablerows,
-                          ),
-                        ),
-                        DynamicSpacing()
-                      ]
-                    )
-                  )
-                )
-              ]
-            )
-          )
-        )
-      ]
+        const TableRow(children: [
+          Text('Start', style: _header),
+          Text('Stop', style: _header),
+          Text('Duration', style: _header),
+        ]),
+        for (final s in slices)
+          TableRow(children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4.0),
+              child: Text(s.fromPreviousDay ? '← ${s.start}' : s.start),
+            ),
+            Text(s.running
+                ? 'running'
+                : s.continuesNextDay
+                    ? '24:00 →'
+                    : s.end),
+            Text(s.duration),
+          ]),
+      ],
     );
   }
 }
