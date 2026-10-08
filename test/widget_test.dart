@@ -230,11 +230,13 @@ void main() {
       expect(find.text('Edit time'), findsOneWidget);
 
       // Open and confirm both pickers without changing anything.
-      await tester.tap(inDialog('Start'));
+      await tester.tap(find.byKey(const Key('start-date')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('OK')); // date
+      await tester.tap(find.text('OK'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('OK')); // time
+      await tester.tap(find.byKey(const Key('start-time')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('OK'));
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('Save'));
@@ -248,9 +250,7 @@ void main() {
       await tester.tap(find.text('08:00'));
       await tester.pumpAndSettle();
 
-      await tester.tap(inDialog('Stop'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('OK')); // keep the date
+      await tester.tap(find.byKey(const Key('end-time')));
       await tester.pumpAndSettle();
       await tester.tap(find.byIcon(Icons.keyboard_outlined));
       await tester.pumpAndSettle();
@@ -268,6 +268,46 @@ void main() {
       expect(call, startsWith('updateInterval(1, 2, $s0800, 7200, '));
       final stop = DateTime(2026, 10, 8, 10, 15);
       expect(call, endsWith(
+          ', ${stop.millisecondsSinceEpoch ~/ 1000}, ${stop.timeZoneOffset.inSeconds})'));
+    });
+
+    testWidgets('the dialog has separate date and time buttons',
+        (tester) async {
+      await openDayWithOneStretch(tester);
+      await tester.tap(find.text('08:00'));
+      await tester.pumpAndSettle();
+
+      for (final k in ['start-date', 'start-time', 'end-date', 'end-time']) {
+        expect(find.byKey(Key(k)), findsOneWidget, reason: k);
+      }
+      expect(find.descendant(
+              of: find.byKey(const Key('start-time')), matching: find.text('08:00')),
+          findsOneWidget);
+      expect(find.descendant(
+              of: find.byKey(const Key('end-time')), matching: find.text('09:30')),
+          findsOneWidget);
+      expect(find.descendant(
+              of: find.byKey(const Key('end-date')), matching: find.text('10/8/2026')),
+          findsOneWidget);
+    });
+
+    testWidgets('changing only the stop date keeps its time', (tester) async {
+      await openDayWithOneStretch(tester);
+      await tester.tap(find.text('08:00'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('end-date')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('9')); // October 9th
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+
+      final stop = DateTime(2026, 10, 9, 9, 30);
+      expect(api.calls.single, startsWith('updateInterval(1, 2, $s0800, 7200, '));
+      expect(api.calls.single, endsWith(
           ', ${stop.millisecondsSinceEpoch ~/ 1000}, ${stop.timeZoneOffset.inSeconds})'));
     });
 

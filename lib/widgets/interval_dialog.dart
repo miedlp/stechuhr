@@ -10,7 +10,10 @@ import 'package:stechuhr/util/moment.dart';
 /// What the user chose in [showIntervalDialog].
 class IntervalEdit {
   const IntervalEdit.save(this.start, this.end) : delete = false;
-  const IntervalEdit.delete() : start = null, end = null, delete = true;
+  const IntervalEdit.delete()
+      : start = null,
+        end = null,
+        delete = true;
 
   final Moment? start;
 
@@ -19,8 +22,8 @@ class IntervalEdit {
   final bool delete;
 }
 
-/// Edits the start and stop of one punched stretch, or adds a new one.
-/// Returns `null` if cancelled.
+/// Edits the start and stop of one punched stretch, or adds a new one. Date
+/// and time of each are separate buttons. Returns `null` if cancelled.
 Future<IntervalEdit?> showIntervalDialog(
   BuildContext context, {
   required String title,
@@ -68,10 +71,22 @@ class _IntervalDialogState extends State<_IntervalDialog> {
     return '${DateFormat.yMEd().format(w)}  ${DateFormat.Hm().format(w)}';
   }
 
-  /// Date picker followed by time picker. An unchanged result (to the minute)
-  /// returns [current] itself, so untouched times keep their exact seconds
+  /// [current] with its date or time replaced. Returns [current] itself if the
+  /// result shows the same minute, so untouched times keep their exact seconds
   /// and offset.
-  Future<Moment?> _pick(Moment current) async {
+  static Moment _replace(Moment current, {DateTime? date, TimeOfDay? time}) {
+    final w = current.wallClock;
+    final local = DateTime(
+      date?.year ?? w.year,
+      date?.month ?? w.month,
+      date?.day ?? w.day,
+      time?.hour ?? w.hour,
+      time?.minute ?? w.minute,
+    );
+    return current.sameMinuteAs(local) ? current : Moment.fromLocal(local);
+  }
+
+  Future<Moment?> _pickDate(Moment current) async {
     final w = current.wallClock;
     final date = await showDatePicker(
       context: context,
@@ -79,7 +94,11 @@ class _IntervalDialogState extends State<_IntervalDialog> {
       firstDate: DateTime(2000),
       lastDate: DateTime(2100),
     );
-    if (date == null || !mounted) return null;
+    return date == null ? null : _replace(current, date: date);
+  }
+
+  Future<Moment?> _pickTime(Moment current) async {
+    final w = current.wallClock;
     final time = await showTimePicker(
       context: context,
       initialTime: TimeOfDay(hour: w.hour, minute: w.minute),
@@ -88,24 +107,16 @@ class _IntervalDialogState extends State<_IntervalDialog> {
         child: child!,
       ),
     );
-    if (time == null) return null;
-    final local = DateTime(
-      date.year,
-      date.month,
-      date.day,
-      time.hour,
-      time.minute,
-    );
-    return current.sameMinuteAs(local) ? current : Moment.fromLocal(local);
+    return time == null ? null : _replace(current, time: time);
   }
 
-  Future<void> _pickStart() async {
-    final m = await _pick(start);
+  Future<void> _editStart(Future<Moment?> Function(Moment) pick) async {
+    final m = await pick(start);
     if (m != null) setState(() => start = m);
   }
 
-  Future<void> _pickEnd() async {
-    final m = await _pick(end ?? lastEnd);
+  Future<void> _editEnd(Future<Moment?> Function(Moment) pick) async {
+    final m = await pick(end ?? lastEnd);
     if (m != null) {
       setState(() {
         end = m;
@@ -147,24 +158,27 @@ class _IntervalDialogState extends State<_IntervalDialog> {
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          ListTile(
-            title: const Text('Start'),
-            subtitle: Text(_format(start)),
-            trailing: const Icon(Icons.edit, size: 16),
-            onTap: _pickStart,
+          _MomentField(
+            label: 'Start',
+            keyPrefix: 'start',
+            moment: start,
+            onTapDate: () => _editStart(_pickDate),
+            onTapTime: () => _editStart(_pickTime),
           ),
           SwitchListTile(
+            contentPadding: EdgeInsets.zero,
             title: const Text('Still running'),
             value: end == null,
             onChanged: (running) =>
                 setState(() => end = running ? null : lastEnd),
           ),
           if (end != null)
-            ListTile(
-              title: const Text('Stop'),
-              subtitle: Text(_format(end!)),
-              trailing: const Icon(Icons.edit, size: 16),
-              onTap: _pickEnd,
+            _MomentField(
+              label: 'Stop',
+              keyPrefix: 'end',
+              moment: end!,
+              onTapDate: () => _editEnd(_pickDate),
+              onTapTime: () => _editEnd(_pickTime),
             ),
         ],
       ),
@@ -179,6 +193,61 @@ class _IntervalDialogState extends State<_IntervalDialog> {
           onPressed: () =>
               Navigator.pop(context, IntervalEdit.save(start, end)),
           child: const Text('Save'),
+        ),
+      ],
+    );
+  }
+}
+
+/// A label with separate buttons for the date and the time of a [Moment].
+class _MomentField extends StatelessWidget {
+  const _MomentField({
+    required this.label,
+    required this.keyPrefix,
+    required this.moment,
+    required this.onTapDate,
+    required this.onTapTime,
+  });
+
+  final String label;
+  final String keyPrefix;
+  final Moment moment;
+  final VoidCallback onTapDate;
+  final VoidCallback onTapTime;
+
+  @override
+  Widget build(BuildContext context) {
+    final w = moment.wallClock;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: const TextStyle(fontWeight: FontWeight.bold)),
+        const SizedBox(height: 4),
+        Row(
+          children: [
+            Expanded(
+              flex: 3,
+              child: OutlinedButton.icon(
+                key: Key('$keyPrefix-date'),
+                onPressed: onTapDate,
+                icon: const Icon(Icons.calendar_today, size: 16),
+                label: Text(
+                  DateFormat.yMd().format(w),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              flex: 2,
+              child: OutlinedButton.icon(
+                key: Key('$keyPrefix-time'),
+                onPressed: onTapTime,
+                icon: const Icon(Icons.access_time, size: 16),
+                label: Text(DateFormat.Hm().format(w)),
+              ),
+            ),
+          ],
         ),
       ],
     );
