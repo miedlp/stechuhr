@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
 import "package:scaled_app/scaled_app.dart";
 
 import 'package:stechuhr/pages/overview.dart';
@@ -26,15 +25,12 @@ class StechuhrApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ChangeNotifierProvider(
-      create: (context) => StechuhrAppState(),
-      child: MaterialApp(
-        title: 'Stechuhr App',
-        theme: ThemeData(
-          colorScheme: ColorScheme.fromSeed(seedColor: Colors.blue),
-        ),
-        home: OverviewPage(),
+    return MaterialApp(
+      title: 'Stechuhr App',
+      theme: ThemeData(
+        colorScheme: ColorScheme.fromSeed(seedColor: Colors.blue),
       ),
+      home: OverviewPage(),
     );
   }
 }

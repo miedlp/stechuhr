@@ -4,7 +4,6 @@
 
 import 'package:date_field/date_field.dart';
 import 'package:duration_picker/duration_picker.dart';
-import 'package:english_words/english_words.dart';
 import 'package:flutter/material.dart';
 
 import 'package:stechuhr/widgets/buttons.dart';
@@ -20,10 +19,6 @@ import 'package:stechuhr/src/rust/api/formatter.dart';
 class OverviewPage extends StatefulWidget {
   @override
   State<OverviewPage> createState() => _OverviewPageState();
-}
-
-class StechuhrAppState extends ChangeNotifier {
-  var current = WordPair.random();
 }
 
 class _OverviewPageState extends State<OverviewPage> {
