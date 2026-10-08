@@ -109,10 +109,8 @@ void main() {
 
     await tester.tap(button('Start'));
     await tester.pumpAndSettle();
-    expect(find.text('Today (punched in)'), findsOneWidget);
     await tester.tap(button('Stop'));
     await tester.pumpAndSettle();
-    expect(find.text('Today'), findsOneWidget);
 
     await tester.tap(find.text('Day view'));
     await tester.pumpAndSettle();

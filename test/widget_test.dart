@@ -43,7 +43,6 @@ void main() {
     expect(api.calls, ['punch(in)']);
     expect(button(tester, 'Start').onPressed, isNull);
     expect(button(tester, 'Stop').onPressed, isNotNull);
-    expect(find.text('Today (punched in)'), findsOneWidget);
   });
 
   testWidgets('Button state follows the stored punch state on startup',

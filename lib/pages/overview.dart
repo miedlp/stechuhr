@@ -121,11 +121,6 @@ class _OverviewPageState extends State<OverviewPage> {
                 ),
                 DynamicSpacing(),
                 if (day != null) ...[
-                  Text(
-                    punchedIn ? 'Today (punched in)' : 'Today',
-                    style: const TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 8),
                   Text('Recorded ${day.workedText} of ${day.targetText}'),
                   Text('Difference to target ${day.diffText}'),
                 ],
