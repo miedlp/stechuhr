@@ -44,14 +44,14 @@ Future<void> setTarget({required String date, PlatformInt64? minutes}) =>
 
 /// The default target per weekday (Monday first, 7 values in minutes) that
 /// applies on `date`.
-Future<Int64List> getTargetSchedule({required String date}) =>
+Future<Int32List> getTargetSchedule({required String date}) =>
     RustLib.instance.api.crateApiTimelogGetTargetSchedule(date: date);
 
 /// Sets the default target per weekday for all days from `valid_from` on.
 /// Earlier days and days with an explicit target keep theirs.
 Future<void> setTargetSchedule({
   required String validFrom,
-  required Int64List minutes,
+  required List<int> minutes,
 }) => RustLib.instance.api.crateApiTimelogSetTargetSchedule(
   validFrom: validFrom,
   minutes: minutes,

@@ -88,7 +88,7 @@ abstract class RustLibApi extends BaseApi {
     required int utcOffsetSecs,
   });
 
-  Future<Int64List> crateApiTimelogGetTargetSchedule({required String date});
+  Future<Int32List> crateApiTimelogGetTargetSchedule({required String date});
 
   Future<void> crateApiFormatterInitApp();
 
@@ -114,7 +114,7 @@ abstract class RustLibApi extends BaseApi {
 
   Future<void> crateApiTimelogSetTargetSchedule({
     required String validFrom,
-    required Int64List minutes,
+    required List<int> minutes,
   });
 }
 
@@ -191,7 +191,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   );
 
   @override
-  Future<Int64List> crateApiTimelogGetTargetSchedule({required String date}) {
+  Future<Int32List> crateApiTimelogGetTargetSchedule({required String date}) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
@@ -205,7 +205,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_list_prim_i_64_strict,
+          decodeSuccessData: sse_decode_list_prim_i_32_strict,
           decodeErrorData: sse_decode_String,
         ),
         constMeta: kCrateApiTimelogGetTargetScheduleConstMeta,
@@ -407,14 +407,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @override
   Future<void> crateApiTimelogSetTargetSchedule({
     required String validFrom,
-    required Int64List minutes,
+    required List<int> minutes,
   }) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(validFrom, serializer);
-          sse_encode_list_prim_i_64_strict(minutes, serializer);
+          sse_encode_list_prim_i_32_loose(minutes, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -491,9 +491,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  Int64List dco_decode_list_prim_i_64_strict(dynamic raw) {
+  List<int> dco_decode_list_prim_i_32_loose(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
-    return dcoDecodeInt64List(raw);
+    return raw as List<int>;
+  }
+
+  @protected
+  Int32List dco_decode_list_prim_i_32_strict(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as Int32List;
   }
 
   @protected
@@ -603,10 +609,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  Int64List sse_decode_list_prim_i_64_strict(SseDeserializer deserializer) {
+  List<int> sse_decode_list_prim_i_32_loose(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var len_ = sse_decode_i_32(deserializer);
-    return deserializer.buffer.getInt64List(len_);
+    return deserializer.buffer.getInt32List(len_);
+  }
+
+  @protected
+  Int32List sse_decode_list_prim_i_32_strict(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var len_ = sse_decode_i_32(deserializer);
+    return deserializer.buffer.getInt32List(len_);
   }
 
   @protected
@@ -719,13 +732,25 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  void sse_encode_list_prim_i_64_strict(
-    Int64List self,
+  void sse_encode_list_prim_i_32_loose(
+    List<int> self,
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_32(self.length, serializer);
-    serializer.buffer.putInt64List(self);
+    serializer.buffer.putInt32List(
+      self is Int32List ? self : Int32List.fromList(self),
+    );
+  }
+
+  @protected
+  void sse_encode_list_prim_i_32_strict(
+    Int32List self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    serializer.buffer.putInt32List(self);
   }
 
   @protected

@@ -372,7 +372,7 @@ fn wire__crate__api__timelog__set_target_schedule_impl(
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_valid_from = <String>::sse_decode(&mut deserializer);
-            let api_minutes = <Vec<i64>>::sse_decode(&mut deserializer);
+            let api_minutes = <Vec<i32>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, String>((move || {
@@ -446,13 +446,13 @@ impl SseDecode for i64 {
     }
 }
 
-impl SseDecode for Vec<i64> {
+impl SseDecode for Vec<i32> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut len_ = <i32>::sse_decode(deserializer);
         let mut ans_ = vec![];
         for idx_ in 0..len_ {
-            ans_.push(<i64>::sse_decode(deserializer));
+            ans_.push(<i32>::sse_decode(deserializer));
         }
         return ans_;
     }
@@ -662,12 +662,12 @@ impl SseEncode for i64 {
     }
 }
 
-impl SseEncode for Vec<i64> {
+impl SseEncode for Vec<i32> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
-            <i64>::sse_encode(item, serializer);
+            <i32>::sse_encode(item, serializer);
         }
     }
 }

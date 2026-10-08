@@ -132,19 +132,19 @@ pub fn set_target(date: String, minutes: Option<i64>) -> Result<(), String> {
 
 /// The default target per weekday (Monday first, 7 values in minutes) that
 /// applies on `date`.
-pub fn get_target_schedule(date: String) -> Result<Vec<i64>, String> {
+pub fn get_target_schedule(date: String) -> Result<Vec<i32>, String> {
     let date = parse_date(&date)?;
-    with_store(|s| s.target_schedule(date)).map(|a| a.to_vec())
+    with_store(|s| s.target_schedule(date)).map(|a| a.iter().map(|&m| m as i32).collect())
 }
 
 /// Sets the default target per weekday for all days from `valid_from` on.
 /// Earlier days and days with an explicit target keep theirs.
-pub fn set_target_schedule(valid_from: String, minutes: Vec<i64>) -> Result<(), String> {
+pub fn set_target_schedule(valid_from: String, minutes: Vec<i32>) -> Result<(), String> {
     let date = parse_date(&valid_from)?;
-    let minutes: [i64; 7] = minutes
+    let minutes: [i32; 7] = minutes
         .try_into()
-        .map_err(|m: Vec<i64>| format!("expected 7 weekday targets, got {}", m.len()))?;
-    with_store(|s| s.set_target_schedule(date, minutes))
+        .map_err(|m: Vec<i32>| format!("expected 7 weekday targets, got {}", m.len()))?;
+    with_store(|s| s.set_target_schedule(date, minutes.map(i64::from)))
 }
 
 #[cfg(test)]
