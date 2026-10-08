@@ -6,11 +6,13 @@ import 'package:flutter/material.dart';
 
 import 'package:stechuhr/src/rust/api/timelog.dart';
 
-/// The punched stretches of one day: start, stop and duration.
+/// The punched stretches of one day: start, stop and duration. Tapping a row
+/// reports it so that it can be corrected.
 class TimeLog extends StatelessWidget {
-  const TimeLog({super.key, required this.slices});
+  const TimeLog({super.key, required this.slices, this.onTapSlice});
 
   final List<SliceView> slices;
+  final ValueChanged<SliceView>? onTapSlice;
 
   static const _header = TextStyle(fontWeight: FontWeight.bold);
 
@@ -22,26 +24,29 @@ class TimeLog extends StatelessWidget {
         child: Center(child: Text('No time recorded on this day')),
       );
     }
-    return Table(
+    Widget cells(List<String> texts, {TextStyle? style}) => Row(
+      children: [for (final t in texts) Expanded(child: Text(t, style: style))],
+    );
+    return Column(
       children: [
-        const TableRow(children: [
-          Text('Start', style: _header),
-          Text('Stop', style: _header),
-          Text('Duration', style: _header),
-        ]),
+        cells(const ['Start', 'Stop', 'Duration'], style: _header),
+        const SizedBox(height: 4),
         for (final s in slices)
-          TableRow(children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4.0),
-              child: Text(s.fromPreviousDay ? '← ${s.start}' : s.start),
-            ),
-            Text(s.running
-                ? 'running'
-                : s.continuesNextDay
+          InkWell(
+            onTap: onTapSlice == null ? null : () => onTapSlice!(s),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8.0),
+              child: cells([
+                s.fromPreviousDay ? '← ${s.start}' : s.start,
+                s.running
+                    ? 'running'
+                    : s.continuesNextDay
                     ? '24:00 →'
-                    : s.end),
-            Text(s.duration),
-          ]),
+                    : s.end,
+                s.duration,
+              ]),
+            ),
+          ),
       ],
     );
   }

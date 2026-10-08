@@ -11,7 +11,9 @@ import 'package:intl/intl.dart';
 
 import 'package:stechuhr/pages/week.dart';
 import 'package:stechuhr/src/rust/api/timelog.dart';
+import 'package:stechuhr/util/moment.dart';
 import 'package:stechuhr/util/time.dart';
+import 'package:stechuhr/widgets/interval_dialog.dart';
 import 'package:stechuhr/widgets/day_summary.dart';
 import 'package:stechuhr/widgets/timelog.dart';
 
@@ -49,7 +51,10 @@ class _DayPageState extends State<DayPage> {
   Future<void> _load() async {
     final shown = date;
     final v = await getDay(
-        date: dateKey(shown), nowUnix: nowUnix(), utcOffsetSecs: utcOffsetSecs());
+      date: dateKey(shown),
+      nowUnix: nowUnix(),
+      utcOffsetSecs: utcOffsetSecs(),
+    );
     if (mounted && shown == date) setState(() => view = v);
   }
 
@@ -69,6 +74,68 @@ class _DayPageState extends State<DayPage> {
       upperBound: const Duration(hours: 24),
       lowerBound: Duration.zero,
     );
+  }
+
+  Future<void> _showError(Object e) async {
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(e.toString())));
+  }
+
+  Future<void> _editSlice(SliceView s) async {
+    final start = Moment(s.startUnix, s.startUtcOffsetSecs);
+    final end = s.endUnix == null
+        ? null
+        : Moment(s.endUnix!, s.endUtcOffsetSecs!);
+    final r = await showIntervalDialog(
+      context,
+      title: 'Edit time',
+      start: start,
+      end: end,
+      canDelete: true,
+    );
+    if (r == null) return;
+    try {
+      if (r.delete) {
+        await deleteInterval(inId: s.inId, outId: s.outId);
+      } else {
+        await updateInterval(
+          inId: s.inId,
+          outId: s.outId,
+          startUnix: r.start!.unix,
+          startUtcOffsetSecs: r.start!.offsetSecs,
+          endUnix: r.end?.unix,
+          endUtcOffsetSecs: r.end?.offsetSecs,
+        );
+      }
+    } catch (e) {
+      await _showError(e);
+    }
+    await _load();
+  }
+
+  Future<void> _addSlice() async {
+    final eight = DateTime(date.year, date.month, date.day, 8);
+    final r = await showIntervalDialog(
+      context,
+      title: 'Add time',
+      start: Moment.fromLocal(eight),
+      end: Moment.fromLocal(eight.add(const Duration(hours: 1))),
+      canDelete: false,
+    );
+    if (r == null) return;
+    try {
+      await addInterval(
+        startUnix: r.start!.unix,
+        startUtcOffsetSecs: r.start!.offsetSecs,
+        endUnix: r.end?.unix,
+        endUtcOffsetSecs: r.end?.offsetSecs,
+      );
+    } catch (e) {
+      await _showError(e);
+    }
+    await _load();
   }
 
   Future<void> _editPause() async {
@@ -141,7 +208,21 @@ class _DayPageState extends State<DayPage> {
           if (v == null)
             const Center(child: CircularProgressIndicator())
           else ...[
-            TimeLog(slices: v.slices),
+            TimeLog(slices: v.slices, onTapSlice: _editSlice),
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: _addSlice,
+                icon: const Icon(Icons.add),
+                label: const Text('Add time'),
+              ),
+            ),
+            if (v.slices.isNotEmpty)
+              const Text(
+                'Tap a row to correct or delete it',
+                style: TextStyle(fontSize: 11, fontStyle: FontStyle.italic),
+              ),
             const SizedBox(height: 16),
             DaySummary(
               view: v,
