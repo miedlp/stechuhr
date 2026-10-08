@@ -25,6 +25,8 @@ pub struct SliceView {
     pub start: String,
     /// `HH:MM`
     pub end: String,
+    /// `HHh MMm`
+    pub duration: String,
     /// The stretch began on an earlier day.
     pub from_previous_day: bool,
     /// The stretch goes on after this day.
@@ -58,6 +60,7 @@ fn day_view(r: &DayReport) -> DayView {
             .map(|s| SliceView {
                 start: s.start.format("%H:%M").to_string(),
                 end: s.end.format("%H:%M").to_string(),
+                duration: format_duration(s.seconds() / 60),
                 from_previous_day: s.from_previous_day,
                 continues_next_day: s.continues_next_day,
                 running: s.running,
@@ -127,6 +130,23 @@ pub fn set_target(date: String, minutes: Option<i64>) -> Result<(), String> {
     with_store(|s| s.set_target(date, minutes))
 }
 
+/// The default target per weekday (Monday first, 7 values in minutes) that
+/// applies on `date`.
+pub fn get_target_schedule(date: String) -> Result<Vec<i64>, String> {
+    let date = parse_date(&date)?;
+    with_store(|s| s.target_schedule(date)).map(|a| a.to_vec())
+}
+
+/// Sets the default target per weekday for all days from `valid_from` on.
+/// Earlier days and days with an explicit target keep theirs.
+pub fn set_target_schedule(valid_from: String, minutes: Vec<i64>) -> Result<(), String> {
+    let date = parse_date(&valid_from)?;
+    let minutes: [i64; 7] = minutes
+        .try_into()
+        .map_err(|m: Vec<i64>| format!("expected 7 weekday targets, got {}", m.len()))?;
+    with_store(|s| s.set_target_schedule(date, minutes))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -147,6 +167,8 @@ mod tests {
 
         assert_eq!(v.slices.len(), 2);
         assert_eq!((v.slices[0].start.as_str(), v.slices[0].end.as_str()), ("08:00", "17:00"));
+        assert_eq!(v.slices[0].duration, "09h 00m");
+        assert_eq!(v.slices[1].duration, "01h 00m");
         assert!(v.slices[1].running);
         assert_eq!(v.slices[1].start, "23:00");
         assert!(v.slices[1].continues_next_day);

@@ -67,7 +67,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.11.1';
 
   @override
-  int get rustContentHash => 783838113;
+  int get rustContentHash => 1026889801;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -87,6 +87,8 @@ abstract class RustLibApi extends BaseApi {
     required PlatformInt64 nowUnix,
     required int utcOffsetSecs,
   });
+
+  Future<Int64List> crateApiTimelogGetTargetSchedule({required String date});
 
   Future<void> crateApiFormatterInitApp();
 
@@ -108,6 +110,11 @@ abstract class RustLibApi extends BaseApi {
   Future<void> crateApiTimelogSetTarget({
     required String date,
     PlatformInt64? minutes,
+  });
+
+  Future<void> crateApiTimelogSetTargetSchedule({
+    required String validFrom,
+    required Int64List minutes,
   });
 }
 
@@ -184,6 +191,34 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   );
 
   @override
+  Future<Int64List> crateApiTimelogGetTargetSchedule({required String date}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(date, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 3,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_prim_i_64_strict,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiTimelogGetTargetScheduleConstMeta,
+        argValues: [date],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTimelogGetTargetScheduleConstMeta =>
+      const TaskConstMeta(debugName: "get_target_schedule", argNames: ["date"]);
+
+  @override
   Future<void> crateApiFormatterInitApp() {
     return handler.executeNormal(
       NormalTask(
@@ -192,7 +227,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 3,
+            funcId: 4,
             port: port_,
           );
         },
@@ -220,7 +255,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4,
+            funcId: 5,
             port: port_,
           );
         },
@@ -247,7 +282,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 5,
+            funcId: 6,
             port: port_,
           );
         },
@@ -281,7 +316,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 6,
+            funcId: 7,
             port: port_,
           );
         },
@@ -315,7 +350,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 7,
+            funcId: 8,
             port: port_,
           );
         },
@@ -349,7 +384,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 8,
+            funcId: 9,
             port: port_,
           );
         },
@@ -368,6 +403,41 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     debugName: "set_target",
     argNames: ["date", "minutes"],
   );
+
+  @override
+  Future<void> crateApiTimelogSetTargetSchedule({
+    required String validFrom,
+    required Int64List minutes,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(validFrom, serializer);
+          sse_encode_list_prim_i_64_strict(minutes, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 10,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiTimelogSetTargetScheduleConstMeta,
+        argValues: [validFrom, minutes],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTimelogSetTargetScheduleConstMeta =>
+      const TaskConstMeta(
+        debugName: "set_target_schedule",
+        argNames: ["validFrom", "minutes"],
+      );
 
   @protected
   String dco_decode_String(dynamic raw) {
@@ -421,6 +491,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  Int64List dco_decode_list_prim_i_64_strict(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dcoDecodeInt64List(raw);
+  }
+
+  @protected
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as Uint8List;
@@ -442,14 +518,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   SliceView dco_decode_slice_view(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 5)
-      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
     return SliceView(
       start: dco_decode_String(arr[0]),
       end: dco_decode_String(arr[1]),
-      fromPreviousDay: dco_decode_bool(arr[2]),
-      continuesNextDay: dco_decode_bool(arr[3]),
-      running: dco_decode_bool(arr[4]),
+      duration: dco_decode_String(arr[2]),
+      fromPreviousDay: dco_decode_bool(arr[3]),
+      continuesNextDay: dco_decode_bool(arr[4]),
+      running: dco_decode_bool(arr[5]),
     );
   }
 
@@ -526,6 +603,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  Int64List sse_decode_list_prim_i_64_strict(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var len_ = sse_decode_i_32(deserializer);
+    return deserializer.buffer.getInt64List(len_);
+  }
+
+  @protected
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var len_ = sse_decode_i_32(deserializer);
@@ -560,12 +644,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_start = sse_decode_String(deserializer);
     var var_end = sse_decode_String(deserializer);
+    var var_duration = sse_decode_String(deserializer);
     var var_fromPreviousDay = sse_decode_bool(deserializer);
     var var_continuesNextDay = sse_decode_bool(deserializer);
     var var_running = sse_decode_bool(deserializer);
     return SliceView(
       start: var_start,
       end: var_end,
+      duration: var_duration,
       fromPreviousDay: var_fromPreviousDay,
       continuesNextDay: var_continuesNextDay,
       running: var_running,
@@ -633,6 +719,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_list_prim_i_64_strict(
+    Int64List self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    serializer.buffer.putInt64List(self);
+  }
+
+  @protected
   void sse_encode_list_prim_u_8_strict(
     Uint8List self,
     SseSerializer serializer,
@@ -672,6 +768,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(self.start, serializer);
     sse_encode_String(self.end, serializer);
+    sse_encode_String(self.duration, serializer);
     sse_encode_bool(self.fromPreviousDay, serializer);
     sse_encode_bool(self.continuesNextDay, serializer);
     sse_encode_bool(self.running, serializer);

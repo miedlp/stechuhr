@@ -42,6 +42,21 @@ Future<void> setPause({required String date, required PlatformInt64 minutes}) =>
 Future<void> setTarget({required String date, PlatformInt64? minutes}) =>
     RustLib.instance.api.crateApiTimelogSetTarget(date: date, minutes: minutes);
 
+/// The default target per weekday (Monday first, 7 values in minutes) that
+/// applies on `date`.
+Future<Int64List> getTargetSchedule({required String date}) =>
+    RustLib.instance.api.crateApiTimelogGetTargetSchedule(date: date);
+
+/// Sets the default target per weekday for all days from `valid_from` on.
+/// Earlier days and days with an explicit target keep theirs.
+Future<void> setTargetSchedule({
+  required String validFrom,
+  required Int64List minutes,
+}) => RustLib.instance.api.crateApiTimelogSetTargetSchedule(
+  validFrom: validFrom,
+  minutes: minutes,
+);
+
 class DayView {
   final List<SliceView> slices;
   final PlatformInt64 pauseMin;
@@ -115,6 +130,9 @@ class SliceView {
   /// `HH:MM`
   final String end;
 
+  /// `HHh MMm`
+  final String duration;
+
   /// The stretch began on an earlier day.
   final bool fromPreviousDay;
 
@@ -127,6 +145,7 @@ class SliceView {
   const SliceView({
     required this.start,
     required this.end,
+    required this.duration,
     required this.fromPreviousDay,
     required this.continuesNextDay,
     required this.running,
@@ -136,6 +155,7 @@ class SliceView {
   int get hashCode =>
       start.hashCode ^
       end.hashCode ^
+      duration.hashCode ^
       fromPreviousDay.hashCode ^
       continuesNextDay.hashCode ^
       running.hashCode;
@@ -147,6 +167,7 @@ class SliceView {
           runtimeType == other.runtimeType &&
           start == other.start &&
           end == other.end &&
+          duration == other.duration &&
           fromPreviousDay == other.fromPreviousDay &&
           continuesNextDay == other.continuesNextDay &&
           running == other.running;

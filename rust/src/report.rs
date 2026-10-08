@@ -56,6 +56,22 @@ impl Store {
         Ok(())
     }
 
+    /// The default target per weekday (Monday first) that applies on `date`.
+    pub fn target_schedule(&self, date: NaiveDate) -> Result<[i64; 7]> {
+        let mut schedule = [0; 7];
+        let mut stmt = self.conn.prepare(
+            "SELECT weekday, minutes FROM target_schedules
+             WHERE valid_from = (SELECT MAX(valid_from) FROM target_schedules WHERE valid_from <= ?1)",
+        )?;
+        let rows = stmt.query_map([date.to_string()], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))?;
+        for row in rows {
+            let (weekday, minutes) = row?;
+            // The CHECK constraint keeps weekday within 0..=6.
+            schedule[weekday as usize] = minutes;
+        }
+        Ok(schedule)
+    }
+
     fn scheduled_target(&self, date: NaiveDate) -> Result<i64> {
         Ok(self.conn.query_row(
             "SELECT minutes FROM target_schedules
@@ -215,6 +231,16 @@ mod tests {
         assert_eq!(target("2026-10-09"), 444); // Friday before: old schedule
         assert_eq!(target("2026-10-12"), 480); // Monday: new
         assert_eq!(target("2026-10-16"), 0); // Friday after: new
+    }
+
+    #[test]
+    fn target_schedule_lookup_by_date() {
+        let store = Store::open_in_memory().unwrap();
+        assert_eq!(store.target_schedule(day("2026-10-08")).unwrap(), [444, 444, 444, 444, 444, 0, 0]);
+        store.set_target_schedule(day("2026-10-12"), [480, 480, 480, 480, 0, 0, 0]).unwrap();
+        assert_eq!(store.target_schedule(day("2026-10-11")).unwrap(), [444, 444, 444, 444, 444, 0, 0]);
+        assert_eq!(store.target_schedule(day("2026-10-12")).unwrap(), [480, 480, 480, 480, 0, 0, 0]);
+        assert_eq!(store.target_schedule(day("2030-01-01")).unwrap(), [480, 480, 480, 480, 0, 0, 0]);
     }
 
     #[test]
