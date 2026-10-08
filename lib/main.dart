@@ -2,6 +2,8 @@
 //
 // SPDX-License-Identifier: EUPL-1.2
 
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -11,13 +13,21 @@ import 'package:stechuhr/pages/overview.dart';
 import 'package:stechuhr/src/rust/api/timelog.dart';
 import 'package:stechuhr/src/rust/frb_generated.dart';
 
+// The layout is designed for a 375x700 logical-pixel portrait screen. Scaling
+// by the width alone blows up wide, short windows (desktop) until the content
+// no longer fits, so the smaller of both ratios is used.
 double scaleFactorCallback(Size deviceSize) {
   const double widthOfDesign = 375;
-  return deviceSize.width / widthOfDesign;
+  const double heightOfDesign = 700;
+  return min(deviceSize.width / widthOfDesign,
+      deviceSize.height / heightOfDesign);
 }
 
 Future<void> main() async {
-  WidgetsFlutterBinding.ensureInitialized();
+  // runAppScaled reuses this binding; it must be the scaled one, as plugins
+  // such as path_provider need a binding before runApp.
+  ScaledWidgetsFlutterBinding.ensureInitialized(
+      scaleFactor: scaleFactorCallback);
   await RustLib.init();
   final dir = await getApplicationSupportDirectory();
   await initStore(dbPath: p.join(dir.path, 'stechuhr.sqlite'));
