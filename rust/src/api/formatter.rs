@@ -49,47 +49,47 @@ mod tests {
 
     #[test]
     fn test_format_duration_zero() {
-        assert_eq!(format_duration(0), "00:00");
+        assert_eq!(format_duration(0), "00h 00m");
     }
 
     #[test]
     fn test_format_duration_negative_minutes_only() {
-        assert_eq!(format_duration(-45), "-00:45");
+        assert_eq!(format_duration(-45), "-00h 45m");
     }
 
     #[test]
     fn test_format_duration_negative_hours_minutes() {
-        assert_eq!(format_duration(-125), "-02:05");
+        assert_eq!(format_duration(-125), "-02h 05m");
     }
 
     #[test]
     fn test_format_duration_negative_doubledigithours_minutes() {
-        assert_eq!(format_duration(-3661), "-61:01");
+        assert_eq!(format_duration(-3661), "-61h 01m");
     }
 
     #[test]
     fn test_format_duration_negative_large_value() {
-        assert_eq!(format_duration(-86399), "-1439:59");
+        assert_eq!(format_duration(-86399), "-1439h 59m");
     }
 
     #[test]
     fn test_format_duration_minutes_only() {
-        assert_eq!(format_duration(45), "00:45");
+        assert_eq!(format_duration(45), "00h 45m");
     }
 
     #[test]
     fn test_format_duration_hours_minutes() {
-        assert_eq!(format_duration(125), "02:05");
+        assert_eq!(format_duration(125), "02h 05m");
     }
 
     #[test]
     fn test_format_duration_doubledigithours_minutes() {
-        assert_eq!(format_duration(3661), "61:01");
+        assert_eq!(format_duration(3661), "61h 01m");
     }
 
     #[test]
     fn test_format_duration_large_value() {
-        assert_eq!(format_duration(86399), "1439:59");
+        assert_eq!(format_duration(86399), "1439h 59m");
     }
 
     #[test]
@@ -97,6 +97,6 @@ mod tests {
         let danish = Duration::new(37 * 3600 / 5, 0);
         let austrian = Duration::new(40 * 3600 / 5, 0);
         let difference = (austrian - danish).as_secs() as i64 / -60;
-        assert_eq!(format_duration(difference as i64), "-00:36");
+        assert_eq!(format_duration(difference as i64), "-00h 36m");
     }
 }
