@@ -2,18 +2,122 @@
 //
 // SPDX-License-Identifier: EUPL-1.2
 
+// Runs against the real Rust library and a temporary database:
+//   flutter test integration_test -d linux
+
+import 'dart:io';
+
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
 
 import 'package:stechuhr/main.dart';
+import 'package:stechuhr/src/rust/api/timelog.dart';
 import 'package:stechuhr/src/rust/frb_generated.dart';
+import 'package:stechuhr/widgets/buttons.dart';
 
-import 'package:integration_test/integration_test.dart';
+/// Unix seconds of a local wall-clock time at UTC+1.
+int at(int y, int mo, int d, int h, int mi) =>
+    DateTime.utc(y, mo, d, h - 1, mi).millisecondsSinceEpoch ~/ 1000;
+
+const offset = 3600;
+
+Future<void> punchAt(bool isIn, int unix) =>
+    punch(isIn: isIn, nowUnix: unix, utcOffsetSecs: offset);
+
+Future<DayView> dayAt(String date, int now) =>
+    getDay(date: date, nowUnix: now, utcOffsetSecs: offset);
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
-  setUpAll(() async => await RustLib.init());
-  testWidgets('Can call rust function', (WidgetTester tester) async {
+
+  late Directory tmp;
+
+  setUpAll(() async {
+    await RustLib.init();
+    tmp = await Directory.systemTemp.createTemp('stechuhr-it-');
+    await initStore(dbPath: '${tmp.path}/test.sqlite');
+  });
+
+  tearDownAll(() => tmp.delete(recursive: true));
+
+  // The sequence below depends on the order, so it is a single test.
+  testWidgets('punches, pause, midnight split, targets and schedule',
+      (tester) async {
+    final later = at(2025, 3, 20, 12, 0);
+
+    expect(await isPunchedIn(), isFalse);
+    await punchAt(true, at(2025, 3, 12, 8, 0));
+    expect(await isPunchedIn(), isTrue);
+    await punchAt(false, at(2025, 3, 12, 12, 0));
+    await punchAt(true, at(2025, 3, 12, 13, 0));
+    await punchAt(false, at(2025, 3, 12, 17, 30));
+    await setPause(date: '2025-03-12', minutes: 30);
+
+    var d = await dayAt('2025-03-12', later);
+    expect(d.slices.map((s) => '${s.start}-${s.end} ${s.duration}'),
+        ['08:00-12:00 04h 00m', '13:00-17:30 04h 30m']);
+    expect(d.workedText, '08h 00m');
+    expect(d.decimalHoursText, '8.00');
+    expect(d.targetText, '07h 24m'); // Wednesday
+    expect(d.diffText, '00h 36m');
+
+    // Out after out is rejected and changes nothing.
+    await expectLater(punchAt(false, at(2025, 3, 12, 18, 0)), throwsA(anything));
+    expect(await isPunchedIn(), isFalse);
+
+    // 23:00 -> 02:00 is split over two days.
+    await punchAt(true, at(2025, 3, 12, 23, 0));
+    await punchAt(false, at(2025, 3, 13, 2, 0));
+    d = await dayAt('2025-03-12', later);
+    expect(d.slices.last.continuesNextDay, isTrue);
+    expect(d.workedText, '09h 00m');
+    d = await dayAt('2025-03-13', later);
+    expect(d.slices.single.fromPreviousDay, isTrue);
+    expect(d.workedText, '02h 00m');
+    expect(d.diffText, '-05h 24m'); // Thursday target 07h 24m
+
+    // Per-day target override and reset.
+    await setTarget(date: '2025-03-13', minutes: 120);
+    d = await dayAt('2025-03-13', later);
+    expect((d.targetIsOverride, d.diffText), (true, '00h 00m'));
+    await setTarget(date: '2025-03-13', minutes: null);
+    expect((await dayAt('2025-03-13', later)).targetIsOverride, isFalse);
+
+    // A new schedule applies only from its valid-from date.
+    await setTargetSchedule(
+        validFrom: '2025-03-14', minutes: [480, 480, 480, 480, 480, 0, 0]);
+    expect((await dayAt('2025-03-12', later)).targetText, '07h 24m');
+    expect((await dayAt('2025-03-14', later)).targetText, '08h 00m'); // Friday
+    expect(await getTargetSchedule(date: '2025-03-14'),
+        [480, 480, 480, 480, 480, 0, 0]);
+    expect(await getTargetSchedule(date: '2025-03-13'),
+        [444, 444, 444, 444, 444, 0, 0]);
+  });
+
+  testWidgets('UI: punch in and out, then see it in the day view',
+      (tester) async {
+    tester.view.physicalSize = const Size(375, 812);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
     await tester.pumpWidget(const StechuhrApp());
-    expect(find.textContaining('Diff to date!'), findsOneWidget);
+    await tester.pumpAndSettle();
+
+    Finder button(String label) => find.ancestor(
+        of: find.text(label), matching: find.byType(StyledButton));
+
+    await tester.tap(button('Start'));
+    await tester.pumpAndSettle();
+    expect(find.text('Today (punched in)'), findsOneWidget);
+    await tester.tap(button('Stop'));
+    await tester.pumpAndSettle();
+    expect(find.text('Today'), findsOneWidget);
+
+    await tester.tap(find.text('Day view'));
+    await tester.pumpAndSettle();
+    expect(find.text('No time recorded on this day'), findsNothing);
+    expect(find.text('Recorded'), findsOneWidget);
+    expect(find.text('Recorded (decimal)'), findsOneWidget);
   });
 }
