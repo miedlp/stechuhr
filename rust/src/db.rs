@@ -23,6 +23,10 @@ pub enum Error {
     BeforeLatestPunch(String),
     #[error("invalid timestamp in database: {0}")]
     InvalidTimestamp(String),
+    #[error("punch {0} does not exist")]
+    NotFound(i64),
+    #[error("the times would overlap other punches or end before they start")]
+    InvalidSequence,
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -132,6 +136,22 @@ impl Store {
             Ok(Punch { id, ts, kind: PunchKind::from_db(&kind) })
         })
         .transpose()
+    }
+
+    /// All punches strictly before `limit_utc` (unix seconds), oldest first.
+    pub(crate) fn punches_before(&self, limit_utc: i64) -> Result<Vec<Punch>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, ts, kind FROM punches WHERE ts_utc < ?1 ORDER BY ts_utc, id",
+        )?;
+        let rows = stmt.query_map([limit_utc], |r| {
+            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))
+        })?;
+        rows.map(|row| {
+            let (id, ts, kind) = row?;
+            let ts = DateTime::parse_from_rfc3339(&ts).map_err(|_| Error::InvalidTimestamp(ts))?;
+            Ok(Punch { id, ts, kind: PunchKind::from_db(&kind) })
+        })
+        .collect()
     }
 
     pub fn is_punched_in(&self) -> Result<bool> {

@@ -18,25 +18,33 @@ use crate::db::{Punch, PunchKind};
 pub struct Interval {
     pub start: DateTime<FixedOffset>,
     pub end: Option<DateTime<FixedOffset>>,
+    /// Id of the punch-in and, if there is one, of the punch-out.
+    pub in_id: i64,
+    pub out_id: Option<i64>,
 }
 
 /// Pairs punches (ordered by time) into intervals. Stray punches that break the
 /// in/out alternation are ignored.
 pub fn intervals(punches: &[Punch]) -> Vec<Interval> {
     let mut out = Vec::new();
-    let mut open: Option<DateTime<FixedOffset>> = None;
+    let mut open: Option<&Punch> = None;
     for p in punches {
         match (open, p.kind) {
-            (None, PunchKind::In) => open = Some(p.ts),
+            (None, PunchKind::In) => open = Some(p),
             (Some(start), PunchKind::Out) => {
-                out.push(Interval { start, end: Some(p.ts) });
+                out.push(Interval {
+                    start: start.ts,
+                    end: Some(p.ts),
+                    in_id: start.id,
+                    out_id: Some(p.id),
+                });
                 open = None;
             }
             _ => {}
         }
     }
     if let Some(start) = open {
-        out.push(Interval { start, end: None });
+        out.push(Interval { start: start.ts, end: None, in_id: start.id, out_id: None });
     }
     out
 }
@@ -52,6 +60,8 @@ pub struct DaySlice {
     pub continues_next_day: bool,
     /// The interval has no punch-out yet; `end` is `now`.
     pub running: bool,
+    /// The whole interval this slice is part of, for editing.
+    pub interval: Interval,
 }
 
 impl DaySlice {
@@ -92,6 +102,7 @@ pub fn slices_for_day(
                 from_previous_day: iv.start < day_start,
                 continues_next_day: iv_end > day_end,
                 running,
+                interval: iv.clone(),
             });
         }
     }
@@ -135,7 +146,7 @@ mod tests {
     }
 
     fn iv(start: &str, end: Option<&str>) -> Interval {
-        Interval { start: at(start), end: end.map(at) }
+        Interval { start: at(start), end: end.map(at), in_id: 0, out_id: None }
     }
 
     fn punch(id: i64, ts: &str, kind: PunchKind) -> Punch {
@@ -154,8 +165,13 @@ mod tests {
         assert_eq!(
             intervals(&punches),
             [
-                iv("2026-10-08T08:00:00+02:00", Some("2026-10-08T12:00:00+02:00")),
-                iv("2026-10-08T13:00:00+02:00", None),
+                Interval {
+                    start: at("2026-10-08T08:00:00+02:00"),
+                    end: Some(at("2026-10-08T12:00:00+02:00")),
+                    in_id: 1,
+                    out_id: Some(2),
+                },
+                Interval { start: at("2026-10-08T13:00:00+02:00"), end: None, in_id: 3, out_id: None },
             ]
         );
     }

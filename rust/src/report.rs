@@ -8,7 +8,7 @@ use chrono::{DateTime, Datelike, Duration, FixedOffset, NaiveDate};
 use rusqlite::{params, OptionalExtension};
 
 use crate::aggregate::{self, DaySlice, DaySummary};
-use crate::db::{Punch, PunchKind, Result, Store, Error};
+use crate::db::{Punch, Result, Store};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct DayReport {
@@ -88,18 +88,7 @@ impl Store {
     fn punches_through(&self, date: NaiveDate) -> Result<Vec<Punch>> {
         let limit = date.and_hms_opt(0, 0, 0).unwrap().and_utc().timestamp()
             + Duration::days(2).num_seconds();
-        let mut stmt = self.conn.prepare(
-            "SELECT id, ts, kind FROM punches WHERE ts_utc < ?1 ORDER BY ts_utc, id",
-        )?;
-        let rows = stmt.query_map([limit], |r| {
-            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))
-        })?;
-        rows.map(|row| {
-            let (id, ts, kind) = row?;
-            let ts = DateTime::parse_from_rfc3339(&ts).map_err(|_| Error::InvalidTimestamp(ts))?;
-            Ok(Punch { id, ts, kind: if kind == "in" { PunchKind::In } else { PunchKind::Out } })
-        })
-        .collect()
+        self.punches_before(limit)
     }
 
     fn build_day(
@@ -175,6 +164,7 @@ pub struct WeekReport {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::db::PunchKind;
 
     fn at(s: &str) -> DateTime<FixedOffset> {
         DateTime::parse_from_rfc3339(s).unwrap()
