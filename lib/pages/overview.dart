@@ -6,6 +6,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'package:stechuhr/pages/csv_actions.dart';
 import 'package:stechuhr/pages/day.dart';
 import 'package:stechuhr/pages/schedule.dart';
 import 'package:stechuhr/pages/week.dart';
@@ -88,6 +89,17 @@ class _OverviewPageState extends State<OverviewPage> {
     await _refresh();
   }
 
+  // These use the page's own context: the drawer's is gone once it closes.
+  Future<void> _exportCsv() {
+    Navigator.pop(context); // close the drawer
+    return exportCsv(context);
+  }
+
+  Future<void> _importCsv() {
+    Navigator.pop(context);
+    return importCsv(context, onImported: _refresh);
+  }
+
   Future<void> _openSchedule() async {
     Navigator.pop(context); // close the drawer
     final saved = await Navigator.push<bool>(
@@ -166,6 +178,16 @@ class _OverviewPageState extends State<OverviewPage> {
             ListTile(
               title: const Text('Daily Target Schedule'),
               onTap: _openSchedule,
+            ),
+            ListTile(
+              title: const Text('Export CSV'),
+              subtitle: const Text('times and days with statistics'),
+              onTap: _exportCsv,
+            ),
+            ListTile(
+              title: const Text('Import CSV'),
+              subtitle: const Text('add times from an exported file'),
+              onTap: _importCsv,
             ),
             ListTile(
               title: const Text('Google Drive Sync'),
