@@ -6,4 +6,4 @@ set -euo pipefail
 sudo apt-get update
 sudo apt-get install -y \
   clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libstdc++-14-dev \
-  xvfb zenity
+  xvfb zenity libgl1-mesa-dri libegl1
