@@ -4,6 +4,7 @@
 
 import 'dart:typed_data';
 
+import 'package:stechuhr/src/rust/api/sync.dart';
 import 'package:stechuhr/src/rust/api/timelog.dart';
 import 'package:intl/intl.dart';
 
@@ -32,6 +33,11 @@ class FakeRustLibApi implements RustLibApi {
       ..clear()
       ..addAll([444, 444, 444, 444, 444, 0, 0]);
     calls.clear();
+    planResult = const SyncPlanView(
+      action: SyncActionView.upToDate,
+      local: SnapshotInfoView(stretches: 0, days: 0),
+    );
+    meta.clear();
   }
 
   @override
@@ -297,6 +303,55 @@ class FakeRustLibApi implements RustLibApi {
   }) async {
     calls.add('importDaysCsv($csv)');
     return daysImportResult;
+  }
+
+  // ---- sync ----
+
+  /// What the next sync plan says.
+  SyncPlanView planResult = const SyncPlanView(
+    action: SyncActionView.upToDate,
+    local: SnapshotInfoView(stretches: 0, days: 0),
+  );
+
+  /// Device settings (the real ones live in the database).
+  final meta = <String, String>{};
+
+  @override
+  Future<SyncPlanView> crateApiSyncSyncPlan({String? remoteJson}) async {
+    calls.add('syncPlan(${remoteJson ?? 'no file'})');
+    _maybeFail();
+    return planResult;
+  }
+
+  @override
+  Future<String> crateApiSyncSyncSnapshot({
+    required int nowUnix,
+    required int utcOffsetSecs,
+  }) async {
+    calls.add('syncSnapshot');
+    return 'SNAPSHOT';
+  }
+
+  @override
+  Future<void> crateApiSyncSyncMarkSynced({required String json}) async {
+    calls.add('syncMarkSynced($json)');
+  }
+
+  @override
+  Future<void> crateApiSyncSyncAcceptRemote({required String json}) async {
+    calls.add('syncAcceptRemote($json)');
+  }
+
+  @override
+  Future<String?> crateApiSyncGetMeta({required String key}) async => meta[key];
+
+  @override
+  Future<void> crateApiSyncSetMeta({required String key, String? value}) async {
+    if (value == null) {
+      meta.remove(key);
+    } else {
+      meta[key] = value;
+    }
   }
 
   @override

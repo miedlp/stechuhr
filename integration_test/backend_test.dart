@@ -5,13 +5,21 @@
 // Runs against the real Rust library and a temporary database:
 //   flutter test integration_test -d linux
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
+import 'package:googleapis_auth/googleapis_auth.dart';
+
 import 'package:stechuhr/main.dart';
+import 'package:stechuhr/sync/desktop_account.dart';
+import 'package:stechuhr/sync/drive_backend.dart';
+import 'package:stechuhr/sync/sync_config.dart';
+import 'package:stechuhr/sync/sync_service.dart';
+import 'package:stechuhr/src/rust/api/sync.dart';
 import 'package:stechuhr/src/rust/api/timelog.dart';
 import 'package:stechuhr/src/rust/frb_generated.dart';
 import 'package:stechuhr/widgets/buttons.dart';
@@ -27,6 +35,24 @@ Future<void> punchAt(bool isIn, int unix) =>
 
 Future<DayView> dayAt(String date, int now) =>
     getDay(date: date, nowUnix: now, utcOffsetSecs: offset);
+
+/// The decoded sync document in [text], to build a modified copy.
+Map<String, dynamic> remote2(String text) =>
+    jsonDecode(text) as Map<String, dynamic>;
+
+class MemoryBackend implements SyncBackend {
+  String? content;
+  int closed = 0;
+
+  @override
+  Future<String?> download() async => content;
+
+  @override
+  Future<void> upload(String c) async => content = c;
+
+  @override
+  Future<void> close() async => closed++;
+}
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -391,6 +417,166 @@ void main() {
       after.trim().split('\n'),
       contains('2025-06-03,Tue,00:45,08:00,00:00,0.00,-08:00'),
     );
+  });
+
+  testWidgets('sync with a shared file, using the real store', (tester) async {
+    final now = at(2025, 7, 1, 12, 0);
+    final shared = MemoryBackend();
+
+    Future<SyncResult> sync([
+      ConflictChoice choice = ConflictChoice.cancel,
+    ]) async {
+      // A fresh service per run, as the app does; the backend lives on.
+      return SyncService(shared).sync(onConflict: (_) async => choice);
+    }
+
+    Map<String, dynamic> remote() =>
+        jsonDecode(shared.content!) as Map<String, dynamic>;
+
+    final stretchCount = (await exportTimesCsv()).trim().split('\n').length - 1;
+    expect(stretchCount, greaterThan(3), reason: 'data from earlier tests');
+
+    // 1. Nothing shared yet: upload. The file is the readable snapshot.
+    var r = await sync();
+    expect(r.outcome, SyncOutcome.uploaded);
+    expect(remote()['format'], 'stechuhr-sync');
+    expect(remote()['version'], 1);
+    expect((remote()['stretches'] as List).length, stretchCount);
+    expect(
+      shared.content,
+      contains('\n  "stretches"'),
+      reason: 'pretty printed',
+    );
+
+    // 2. Nothing changed: nothing to do.
+    expect((await sync()).outcome, SyncOutcome.upToDate);
+    expect((await lastSync())!.message, 'Already up to date');
+
+    // 3. A local change is uploaded.
+    await setPause(date: '2025-07-10', minutes: 20);
+    r = await sync();
+    expect(r.outcome, SyncOutcome.uploaded);
+    expect(
+      (remote()['days'] as List).map((d) => d['date']),
+      contains('2025-07-10'),
+    );
+    expect((await sync()).outcome, SyncOutcome.upToDate);
+
+    // 4. A change in the shared file (as another device would make it) is
+    // downloaded - including a deletion, which a plain merge could not do.
+    var doc = remote();
+    (doc['stretches'] as List).removeAt(0);
+    (doc['days'] as List).add({
+      'date': '2025-07-11',
+      'pause_min': 10,
+      'target_min': null,
+    });
+    shared.content = jsonEncode(doc);
+    r = await sync();
+    expect(r.outcome, SyncOutcome.downloaded);
+    expect(r.changedLocalData, isTrue);
+    expect((await dayAt('2025-07-11', now)).pauseText, '00h 10m');
+    expect(
+      (await exportTimesCsv()).trim().split('\n').length - 1,
+      stretchCount - 1,
+    );
+    expect((await sync()).outcome, SyncOutcome.upToDate);
+
+    // 5. Both sides changed: nothing happens unless the user chooses.
+    await setPause(date: '2025-07-12', minutes: 5); // here
+    doc = remote();
+    (doc['days'] as List).add({
+      'date': '2025-07-13',
+      'pause_min': 7,
+      'target_min': null,
+    });
+    shared.content = jsonEncode(doc);
+    final before = shared.content;
+
+    r = await sync(ConflictChoice.cancel);
+    expect(r.outcome, SyncOutcome.cancelled);
+    expect(shared.content, before);
+    expect((await dayAt('2025-07-12', now)).pauseText, '00h 05m');
+    expect((await dayAt('2025-07-13', now)).pauseText, '00h 00m');
+
+    r = await sync(ConflictChoice.keepDrive);
+    expect(r.outcome, SyncOutcome.downloaded);
+    expect((await dayAt('2025-07-13', now)).pauseText, '00h 07m');
+    expect(
+      (await dayAt('2025-07-12', now)).pauseText,
+      '00h 00m',
+      reason: 'the local change was given up',
+    );
+
+    await setPause(date: '2025-07-14', minutes: 9); // here again
+    doc = remote();
+    (doc['days'] as List).add({
+      'date': '2025-07-15',
+      'pause_min': 3,
+      'target_min': null,
+    });
+    shared.content = jsonEncode(doc);
+    r = await sync(ConflictChoice.keepThisDevice);
+    expect(r.outcome, SyncOutcome.uploaded);
+    expect(
+      (remote()['days'] as List).map((d) => d['date']),
+      containsAll(['2025-07-14']),
+    );
+    expect(
+      (remote()['days'] as List).map((d) => d['date']),
+      isNot(contains('2025-07-15')),
+      reason: 'the Drive change was given up',
+    );
+    expect((await sync()).outcome, SyncOutcome.upToDate);
+
+    // 6. A file that is not ours is refused and changes nothing.
+    final mine = shared.content;
+    shared.content = '{"hello": "world"}';
+    await expectLater(
+      sync(),
+      throwsA(
+        predicate((e) => e.toString().contains('not a Stechuhr sync file')),
+      ),
+    );
+    shared.content = jsonEncode({...remote2(mine!), 'version': 99});
+    await expectLater(
+      sync(),
+      throwsA(predicate((e) => e.toString().contains('newer version'))),
+    );
+    expect((await dayAt('2025-07-14', now)).pauseText, '00h 09m');
+    expect(shared.closed, greaterThan(0), reason: 'connections are released');
+  });
+
+  testWidgets('desktop account: stored credentials mean signed in', (
+    tester,
+  ) async {
+    final account = DesktopSyncAccount(clientId: 'id', clientSecret: 'secret');
+    expect(account.configured, isTrue);
+    expect(
+      DesktopSyncAccount(clientId: '', clientSecret: '').configured,
+      isFalse,
+    );
+
+    expect(await account.signedInAs(), isNull);
+    await expectLater(account.backend(), throwsStateError);
+
+    final credentials = AccessCredentials(
+      AccessToken('Bearer', 'access', DateTime.utc(2030)),
+      'refresh-token',
+      [SyncConfig.driveScope],
+    );
+    await setMeta(
+      key: 'google_desktop_credentials',
+      value: jsonEncode(credentials.toJson()),
+    );
+    expect(await account.signedInAs(), 'Google account');
+    final backend = await account.backend();
+    expect(backend, isA<DriveBackend>());
+    await backend.close();
+
+    await account.signOut();
+    expect(await account.signedInAs(), isNull);
+    expect(await getMeta(key: 'google_desktop_credentials'), isNull);
   });
 
   testWidgets('UI: punch in and out, then see it in the day view', (
