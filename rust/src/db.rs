@@ -27,6 +27,8 @@ pub enum Error {
     NotFound(i64),
     #[error("the times would overlap other punches or end before they start")]
     InvalidSequence,
+    #[error("cannot read the CSV file: {0}")]
+    InvalidCsv(String),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
