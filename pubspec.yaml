@@ -10,6 +10,8 @@ version: 0.1.0+0
 
 environment:
   sdk: ^3.8.1
+  # The exact Flutter version CI and releases use (read by the workflows).
+  flutter: 3.32.8
 
 dependencies:
   flutter:
