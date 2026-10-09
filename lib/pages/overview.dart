@@ -186,7 +186,7 @@ class _OverviewPageState extends State<OverviewPage> {
             ),
             ListTile(
               title: const Text('Import CSV'),
-              subtitle: const Text('add times from an exported file'),
+              subtitle: const Text('times, or pauses and targets'),
               onTap: _importCsv,
             ),
             ListTile(
