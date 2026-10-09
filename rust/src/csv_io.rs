@@ -113,6 +113,97 @@ impl Store {
     }
 }
 
+/// Which kind of file a CSV is, judged by its header row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CsvKind {
+    /// `start,stop`: punched stretches.
+    Times,
+    /// `date,pause,target`: pauses and targets of single days.
+    Days,
+}
+
+const DAYS_IMPORT_HEADER: [&str; 3] = ["date", "pause", "target"];
+
+fn open(text: &str) -> csv::Reader<&[u8]> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text); // spreadsheet BOM
+    // Spreadsheets in some locales save with ';'.
+    let first_line = text.lines().next().unwrap_or("");
+    let delimiter = if first_line.contains(';') && !first_line.contains(',') { b';' } else { b',' };
+    csv::ReaderBuilder::new()
+        .delimiter(delimiter)
+        .flexible(true)
+        .from_reader(text.as_bytes())
+}
+
+fn read_header(reader: &mut csv::Reader<&[u8]>) -> Result<Vec<String>> {
+    Ok(reader
+        .headers()
+        .map_err(|e| Error::InvalidCsv(e.to_string()))?
+        .iter()
+        .map(|h| h.trim().to_lowercase())
+        .collect())
+}
+
+fn kind_of(header: &[String]) -> Result<CsvKind> {
+    let is = |expected: &[&str]| header.iter().map(String::as_str).eq(expected.iter().copied());
+    if is(&TIMES_HEADER) {
+        Ok(CsvKind::Times)
+    } else if is(&DAYS_IMPORT_HEADER) || is(&["date", "pauses", "target"]) {
+        Ok(CsvKind::Days)
+    } else if header.get(..2).is_some_and(|h| h[0] == "date" && h[1] == "weekday") {
+        Err(Error::InvalidCsv(
+            "this is the exported days file, which is meant for spreadsheets and cannot be \
+             imported. To set pauses and targets use the columns date,pause,target"
+                .to_string(),
+        ))
+    } else {
+        Err(Error::InvalidCsv(format!(
+            "the first row must be 'start,stop' (times) or 'date,pause,target' \
+             (pauses and targets), but it is '{}'",
+            header.join(",")
+        )))
+    }
+}
+
+/// Tells times files and pauses/targets files apart.
+pub fn detect_kind(text: &str) -> Result<CsvKind> {
+    let mut reader = open(text);
+    kind_of(&read_header(&mut reader)?)
+}
+
+/// `HH:MM` (or `H:MM`, or `HH:MM:00`) as minutes, at most 24:00.
+fn parse_hhmm(s: &str) -> std::result::Result<i64, String> {
+    let bad = || format!("'{}' is not a duration like 07:24 (at most 24:00)", s.trim());
+    let parts: Vec<&str> = s.trim().split(':').collect();
+    if !(2..=3).contains(&parts.len()) || parts.iter().any(|p| p.is_empty() || !p.bytes().all(|b| b.is_ascii_digit())) {
+        return Err(bad());
+    }
+    let (hours, minutes): (i64, i64) = (parts[0].parse().map_err(|_| bad())?, parts[1].parse().map_err(|_| bad())?);
+    let seconds: i64 = parts.get(2).map_or(Ok(0), |p| p.parse()).map_err(|_| bad())?;
+    if minutes >= 60 || seconds != 0 || hours * 60 + minutes > 24 * 60 {
+        return Err(bad());
+    }
+    Ok(hours * 60 + minutes)
+}
+
+/// An empty cell means "leave as it is".
+fn parse_optional_hhmm(s: &str) -> std::result::Result<Option<i64>, String> {
+    if s.trim().is_empty() { Ok(None) } else { parse_hhmm(s).map(Some) }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DaysImportReport {
+    /// Data rows in the file.
+    pub rows: usize,
+    /// Days whose pause and/or target is (or, in a dry run, would be) changed.
+    pub updated: usize,
+    /// Days that already have the given values.
+    pub unchanged: usize,
+    /// Of `updated`: days that replace a pause or a manually set target.
+    pub replaced: usize,
+    pub conflicts: Vec<ImportConflict>,
+}
+
 /// A row of an imported file that was not taken over.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImportConflict {
@@ -145,26 +236,12 @@ impl Store {
     /// `commit == false` nothing is written (dry run for a preview); the
     /// report is the same as for the real import.
     pub fn import_times_csv(&self, text: &str, commit: bool) -> Result<ImportReport> {
-        let text = text.strip_prefix('\u{feff}').unwrap_or(text); // spreadsheet BOM
-        // Spreadsheets in some locales save with ';'.
-        let first_line = text.lines().next().unwrap_or("");
-        let delimiter = if first_line.contains(';') && !first_line.contains(',') { b';' } else { b',' };
-
-        let mut reader = csv::ReaderBuilder::new()
-            .delimiter(delimiter)
-            .flexible(true)
-            .from_reader(text.as_bytes());
-        let header: Vec<String> = reader
-            .headers()
-            .map_err(|e| Error::InvalidCsv(e.to_string()))?
-            .iter()
-            .map(|h| h.trim().to_lowercase())
-            .collect();
-        if header != TIMES_HEADER {
-            return Err(Error::InvalidCsv(format!(
-                "expected the header 'start,stop' but found '{}'",
-                header.join(",")
-            )));
+        let mut reader = open(text);
+        let header = read_header(&mut reader)?;
+        if kind_of(&header)? != CsvKind::Times {
+            return Err(Error::InvalidCsv(
+                "this file holds pauses and targets, not times".to_string(),
+            ));
         }
 
         let mut known: HashSet<(i64, Option<i64>)> =
@@ -233,6 +310,93 @@ impl Store {
                     "overlaps another stretch, or a stretch is still running".to_string(),
                 ),
                 Err(e) => return Err(e),
+            }
+        }
+        Ok(report)
+    }
+}
+
+impl Store {
+    /// Sets pauses and targets of single days from a `date,pause,target` CSV.
+    /// Empty cells leave the value alone. A target equal to the day's schedule
+    /// removes a manual target instead of creating a redundant one. With
+    /// `commit == false` nothing is written (dry run for a preview).
+    pub fn import_days_csv(&self, text: &str, commit: bool) -> Result<DaysImportReport> {
+        let mut reader = open(text);
+        let header = read_header(&mut reader)?;
+        if kind_of(&header)? != CsvKind::Days {
+            return Err(Error::InvalidCsv(
+                "this file holds times, not pauses and targets".to_string(),
+            ));
+        }
+
+        self.conn.execute_batch("BEGIN")?;
+        let result = self.import_day_rows(&mut reader);
+        let finish = if commit && result.is_ok() { "COMMIT" } else { "ROLLBACK" };
+        self.conn.execute_batch(finish)?;
+        result
+    }
+
+    fn import_day_rows(&self, reader: &mut csv::Reader<&[u8]>) -> Result<DaysImportReport> {
+        let mut report = DaysImportReport::default();
+        let mut seen: std::collections::HashMap<NaiveDate, usize> = Default::default();
+        for record in reader.records() {
+            report.rows += 1;
+            let record = record.map_err(|e| Error::InvalidCsv(e.to_string()))?;
+            let line = record.position().map_or(0, |p| p.line() as usize);
+            let text = record.iter().collect::<Vec<_>>().join(",");
+            let mut conflict = |reason: String| {
+                report.conflicts.push(ImportConflict { line, text: text.clone(), reason });
+            };
+
+            let date_text = record.get(0).unwrap_or("").trim();
+            let Ok(date) = date_text.parse::<NaiveDate>() else {
+                conflict(format!("'{date_text}' is not a date like 2026-10-08"));
+                continue;
+            };
+            let (pause, target) = match (
+                parse_optional_hhmm(record.get(1).unwrap_or("")),
+                parse_optional_hhmm(record.get(2).unwrap_or("")),
+            ) {
+                (Ok(p), Ok(t)) => (p, t),
+                (Err(e), _) => {
+                    conflict(format!("invalid pause: {e}"));
+                    continue;
+                }
+                (_, Err(e)) => {
+                    conflict(format!("invalid target: {e}"));
+                    continue;
+                }
+            };
+            if pause.is_none() && target.is_none() {
+                conflict("neither a pause nor a target is given".to_string());
+                continue;
+            }
+            if let Some(first) = seen.insert(date, line) {
+                conflict(format!("{date} already appears in line {first}"));
+                continue;
+            }
+
+            let (current_pause, current_override) = self.day_settings(date)?;
+            let scheduled = self.scheduled_target(date)?;
+            let current_target = current_override.unwrap_or(scheduled);
+            let (mut changed, mut replaced) = (false, false);
+            if let Some(p) = pause.filter(|&p| p != current_pause) {
+                replaced |= current_pause != 0;
+                self.set_pause(date, p)?;
+                changed = true;
+            }
+            if let Some(t) = target.filter(|&t| t != current_target) {
+                replaced |= current_override.is_some();
+                self.set_target(date, if t == scheduled { None } else { Some(t) })?;
+                changed = true;
+            }
+            match (changed, replaced) {
+                (false, _) => report.unchanged += 1,
+                (true, r) => {
+                    report.updated += 1;
+                    report.replaced += r as usize;
+                }
             }
         }
         Ok(report)
@@ -481,5 +645,144 @@ mod tests {
         let store = Store::open_in_memory().unwrap();
         let report = store.import_times_csv("start,stop\n", true).unwrap();
         assert_eq!(report, ImportReport::default());
+    }
+
+    // ---- pauses and targets import ---------------------------------------
+
+    fn day(s: &str) -> NaiveDate {
+        s.parse().unwrap()
+    }
+
+    fn settings(store: &Store, date: &str) -> (i64, i64, bool) {
+        let d = store.get_day(day(date), at("2026-10-20T12:00:00+02:00")).unwrap();
+        (d.pause_min, d.target_min, d.target_is_override)
+    }
+
+    #[test]
+    fn detects_the_kind_of_file() {
+        assert_eq!(detect_kind("start,stop\n").unwrap(), CsvKind::Times);
+        assert_eq!(detect_kind("date,pause,target\n").unwrap(), CsvKind::Days);
+        assert_eq!(detect_kind("\u{feff}Date; Pauses; Target\n").unwrap(), CsvKind::Days);
+        let exported = detect_kind("date,weekday,pause,target,recorded,recorded_decimal,difference_to_target\n");
+        assert!(exported.unwrap_err().to_string().contains("exported days file"));
+        let other = detect_kind("a,b\n").unwrap_err().to_string();
+        assert!(other.contains("start,stop") && other.contains("date,pause,target"), "{other}");
+        assert!(detect_kind("").is_err());
+    }
+
+    #[test]
+    fn parses_durations() {
+        assert_eq!(parse_hhmm("07:24").unwrap(), 444);
+        assert_eq!(parse_hhmm(" 7:24 ").unwrap(), 444);
+        assert_eq!(parse_hhmm("00:30:00").unwrap(), 30);
+        assert_eq!(parse_hhmm("24:00").unwrap(), 1440);
+        for bad in ["", "7", "7.4", "07:60", "24:01", "-01:00", "07:24:30", "ab:cd", "07::24", "1:2:3:4"] {
+            assert!(parse_hhmm(bad).is_err(), "{bad}");
+        }
+        assert_eq!(parse_optional_hhmm("  ").unwrap(), None);
+    }
+
+    #[test]
+    fn sets_pauses_and_targets_in_bulk() {
+        let store = Store::open_in_memory().unwrap();
+        let csv = "date,pause,target\n2026-10-05,00:30,08:00\n2026-10-06,00:45,\n2026-10-07,,06:00\n";
+        let report = store.import_days_csv(csv, true).unwrap();
+        assert_eq!((report.rows, report.updated, report.unchanged, report.replaced), (3, 3, 0, 0));
+        assert!(report.conflicts.is_empty());
+        assert_eq!(settings(&store, "2026-10-05"), (30, 480, true));
+        assert_eq!(settings(&store, "2026-10-06"), (45, 444, false), "empty target keeps the schedule");
+        assert_eq!(settings(&store, "2026-10-07"), (0, 360, true), "empty pause keeps the pause");
+    }
+
+    #[test]
+    fn values_that_already_apply_change_nothing() {
+        let store = Store::open_in_memory().unwrap();
+        // Tuesday: schedule is 07:24 and there is no pause.
+        let csv = "date,pause,target\n2026-10-06,00:00,07:24\n";
+        let report = store.import_days_csv(csv, true).unwrap();
+        assert_eq!((report.updated, report.unchanged), (0, 1));
+        assert_eq!(settings(&store, "2026-10-06"), (0, 444, false), "no redundant override");
+    }
+
+    #[test]
+    fn a_target_equal_to_the_schedule_clears_a_manual_one() {
+        let store = Store::open_in_memory().unwrap();
+        store.set_target(day("2026-10-06"), Some(100)).unwrap();
+        let report = store.import_days_csv("date,pause,target\n2026-10-06,,07:24\n", true).unwrap();
+        assert_eq!((report.updated, report.replaced), (1, 1));
+        assert_eq!(settings(&store, "2026-10-06"), (0, 444, false));
+    }
+
+    #[test]
+    fn counts_replaced_values() {
+        let store = Store::open_in_memory().unwrap();
+        store.set_pause(day("2026-10-05"), 30).unwrap();
+        store.set_target(day("2026-10-06"), Some(100)).unwrap();
+        store.set_pause(day("2026-10-07"), 15).unwrap();
+        let csv = "date,pause,target\n\
+            2026-10-05,00:45,\n\
+            2026-10-06,,05:00\n\
+            2026-10-07,00:15,\n\
+            2026-10-08,00:20,\n";
+        let r = store.import_days_csv(csv, true).unwrap();
+        assert_eq!((r.rows, r.updated, r.unchanged, r.replaced), (4, 3, 1, 2));
+        assert_eq!(settings(&store, "2026-10-05").0, 45);
+        assert_eq!(settings(&store, "2026-10-06").1, 300);
+        assert_eq!(settings(&store, "2026-10-08").0, 20);
+    }
+
+    #[test]
+    fn bad_day_rows_are_reported_and_the_rest_is_imported() {
+        let store = Store::open_in_memory().unwrap();
+        let csv = "date,pause,target\n\
+            08.10.2026,00:30,\n\
+            2026-10-06,7.4,\n\
+            2026-10-07,,25:00\n\
+            2026-10-08,,\n\
+            2026-10-09,00:20,\n\
+            2026-10-09,00:40,\n";
+        let r = store.import_days_csv(csv, true).unwrap();
+        assert_eq!((r.rows, r.updated), (6, 1));
+        let lines: Vec<_> = r.conflicts.iter().map(|c| c.line).collect();
+        assert_eq!(lines, [2, 3, 4, 5, 7]);
+        assert!(r.conflicts[0].reason.contains("not a date"));
+        assert!(r.conflicts[1].reason.contains("invalid pause"));
+        assert!(r.conflicts[2].reason.contains("invalid target"));
+        assert!(r.conflicts[3].reason.contains("neither"));
+        assert!(r.conflicts[4].reason.contains("already appears in line 6"));
+        assert_eq!(settings(&store, "2026-10-09").0, 20, "the first of two rows wins");
+    }
+
+    #[test]
+    fn days_dry_run_reports_the_same_but_writes_nothing() {
+        let store = Store::open_in_memory().unwrap();
+        store.set_pause(day("2026-10-05"), 30).unwrap();
+        let csv = "date,pause,target\n2026-10-05,00:45,\n2026-10-06,,05:00\nbad,,\n";
+        let preview = store.import_days_csv(csv, false).unwrap();
+        assert_eq!(settings(&store, "2026-10-05"), (30, 444, false));
+        assert_eq!(settings(&store, "2026-10-06"), (0, 444, false));
+        let real = store.import_days_csv(csv, true).unwrap();
+        assert_eq!(real, preview);
+        assert_eq!(settings(&store, "2026-10-05").0, 45);
+    }
+
+    #[test]
+    fn tolerates_spreadsheet_quirks_in_days_files() {
+        let store = Store::open_in_memory().unwrap();
+        let csv = "\u{feff}Date;Pauses;Target\n2026-10-05;0:30;07:00:00\n";
+        let r = store.import_days_csv(csv, true).unwrap();
+        assert_eq!((r.updated, r.conflicts.len()), (1, 0));
+        assert_eq!(settings(&store, "2026-10-05"), (30, 420, true));
+    }
+
+    #[test]
+    fn each_import_rejects_the_other_kind_of_file() {
+        let store = Store::open_in_memory().unwrap();
+        let err = store.import_days_csv("start,stop\n", true).unwrap_err().to_string();
+        assert!(err.contains("holds times"), "{err}");
+        let err = store.import_times_csv("date,pause,target\n", true).unwrap_err().to_string();
+        assert!(err.contains("pauses and targets"), "{err}");
+        let exported = "date,weekday,pause,target,recorded,recorded_decimal,difference_to_target\n";
+        assert!(store.import_days_csv(exported, true).is_err());
     }
 }

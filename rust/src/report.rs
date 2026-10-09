@@ -72,7 +72,7 @@ impl Store {
         Ok(schedule)
     }
 
-    fn scheduled_target(&self, date: NaiveDate) -> Result<i64> {
+    pub(crate) fn scheduled_target(&self, date: NaiveDate) -> Result<i64> {
         Ok(self.conn.query_row(
             "SELECT minutes FROM target_schedules
              WHERE weekday = ?1
@@ -91,6 +91,19 @@ impl Store {
         self.punches_before(limit)
     }
 
+    /// The pause and the manually set target (if any) stored for `date`.
+    pub(crate) fn day_settings(&self, date: NaiveDate) -> Result<(i64, Option<i64>)> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT pause_min, target_min FROM days WHERE date = ?1",
+                [date.to_string()],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?
+            .unwrap_or((0, None)))
+    }
+
     fn build_day(
         &self,
         date: NaiveDate,
@@ -99,15 +112,7 @@ impl Store {
     ) -> Result<DayReport> {
         let slices = aggregate::slices_for_day(intervals, date, now);
 
-        let (pause_min, override_min): (i64, Option<i64>) = self
-            .conn
-            .query_row(
-                "SELECT pause_min, target_min FROM days WHERE date = ?1",
-                [date.to_string()],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .optional()?
-            .unwrap_or((0, None));
+        let (pause_min, override_min) = self.day_settings(date)?;
         let target_min = match override_min {
             Some(m) => m,
             None => self.scheduled_target(date)?,
