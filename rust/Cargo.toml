@@ -8,6 +8,7 @@ crate-type = ["cdylib", "staticlib"]
 
 [dependencies]
 chrono = { version = "0.4.45", default-features = false, features = ["std", "clock"] }
+csv = "1.4.0"
 flutter_rust_bridge = "=2.11.1"
 rusqlite = { version = "0.40.2", features = ["bundled"] }
 thiserror = "2.0.21"

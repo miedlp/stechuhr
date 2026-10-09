@@ -129,13 +129,25 @@ impl Store {
         self.build_day(date, &intervals, now)
     }
 
+    /// Reports for every day from `first` to `last` inclusive, from a single
+    /// read of the punches.
+    pub fn days_between(
+        &self,
+        first: NaiveDate,
+        last: NaiveDate,
+        now: DateTime<FixedOffset>,
+    ) -> Result<Vec<DayReport>> {
+        let intervals = aggregate::intervals(&self.punches_through(last)?);
+        let count = (last - first).num_days() + 1;
+        (0..count)
+            .map(|i| self.build_day(first + Duration::days(i), &intervals, now))
+            .collect()
+    }
+
     /// The Monday-to-Sunday week containing `date`, with totals.
     pub fn get_week(&self, date: NaiveDate, now: DateTime<FixedOffset>) -> Result<WeekReport> {
         let monday = date - Duration::days(date.weekday().num_days_from_monday() as i64);
-        let intervals = aggregate::intervals(&self.punches_through(monday + Duration::days(6))?);
-        let days = (0..7)
-            .map(|i| self.build_day(monday + Duration::days(i), &intervals, now))
-            .collect::<Result<Vec<_>>>()?;
+        let days = self.days_between(monday, monday + Duration::days(6), now)?;
 
         let pause_min = days.iter().map(|d| d.pause_min).sum();
         let target_min = days.iter().map(|d| d.target_min).sum();

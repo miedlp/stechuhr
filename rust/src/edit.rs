@@ -88,12 +88,20 @@ impl Store {
     }
 
     /// Runs `change` and keeps it only if the punch sequence is still valid.
-    fn transaction(&self, change: impl FnOnce() -> Result<()>) -> Result<()> {
-        let tx = self.conn.unchecked_transaction()?;
-        change()?;
-        self.check_sequence()?;
-        tx.commit()?;
-        Ok(())
+    /// Uses a savepoint, so it also works inside a larger transaction.
+    pub(crate) fn transaction(&self, change: impl FnOnce() -> Result<()>) -> Result<()> {
+        self.conn.execute_batch("SAVEPOINT edit")?;
+        match change().and_then(|_| self.check_sequence()) {
+            Ok(()) => {
+                self.conn.execute_batch("RELEASE edit")?;
+                Ok(())
+            }
+            Err(e) => {
+                // Best effort: the original error is the one worth reporting.
+                let _ = self.conn.execute_batch("ROLLBACK TO edit; RELEASE edit");
+                Err(e)
+            }
+        }
     }
 
     /// Punches, ordered like everywhere else (time, then id), must read
