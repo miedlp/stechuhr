@@ -21,15 +21,14 @@ use crate::aggregate;
 use crate::db::{Error, Result, Store};
 
 pub const TIMES_HEADER: [&str; 2] = ["start", "stop"];
-const DAYS_HEADER: [&str; 8] = [
+const DAYS_HEADER: [&str; 7] = [
     "date",
     "weekday",
     "pause",
     "target",
-    "target_set_manually",
     "recorded",
     "recorded_decimal",
-    "difference",
+    "difference_to_target",
 ];
 
 /// `HH:MM`; hours may exceed two digits.
@@ -77,7 +76,6 @@ impl Store {
                     d.date.format("%a").to_string(),
                     hhmm(d.pause_min),
                     hhmm(d.target_min),
-                    if d.target_is_override { "yes" } else { "no" }.to_string(),
                     hhmm(s.worked_min),
                     format!("{:.2}", s.decimal_hours),
                     signed_hhmm(s.diff_min),
@@ -270,7 +268,7 @@ mod tests {
         assert_eq!(lines(&store.export_times_csv().unwrap()), ["start,stop"]);
         assert_eq!(
             lines(&store.export_days_csv(at("2026-10-09T12:00:00+02:00")).unwrap()),
-            ["date,weekday,pause,target,target_set_manually,recorded,recorded_decimal,difference"]
+            ["date,weekday,pause,target,recorded,recorded_decimal,difference_to_target"]
         );
     }
 
@@ -304,13 +302,13 @@ mod tests {
         assert_eq!(
             lines(&csv),
             [
-                "date,weekday,pause,target,target_set_manually,recorded,recorded_decimal,difference",
+                "date,weekday,pause,target,recorded,recorded_decimal,difference_to_target",
                 // 4h + 4h30 + 1h - 30min pause = 9h; target 7h24
-                "2026-10-08,Thu,00:30,07:24,no,09:00,9.00,+01:36",
-                // 2h after midnight; manual target 4h
-                "2026-10-09,Fri,00:00,04:00,yes,02:00,2.00,-02:00",
-                "2026-10-10,Sat,00:00,00:00,no,00:00,0.00,+00:00",
-                "2026-10-11,Sun,00:00,00:00,no,00:00,0.00,+00:00",
+                "2026-10-08,Thu,00:30,07:24,09:00,9.00,+01:36",
+                // 2h after midnight; the manually set target 4h is what counts
+                "2026-10-09,Fri,00:00,04:00,02:00,2.00,-02:00",
+                "2026-10-10,Sat,00:00,00:00,00:00,0.00,+00:00",
+                "2026-10-11,Sun,00:00,00:00,00:00,0.00,+00:00",
             ]
         );
     }
@@ -334,7 +332,7 @@ mod tests {
         let store = Store::open_in_memory().unwrap();
         store.punch(PunchKind::In, at("2026-10-09T08:00:00+02:00")).unwrap();
         let csv = store.export_days_csv(at("2026-10-09T10:30:00+02:00")).unwrap();
-        assert_eq!(lines(&csv)[1], "2026-10-09,Fri,00:00,07:24,no,02:30,2.50,-04:54");
+        assert_eq!(lines(&csv)[1], "2026-10-09,Fri,00:00,07:24,02:30,2.50,-04:54");
     }
 
     // ---- import -------------------------------------------------------

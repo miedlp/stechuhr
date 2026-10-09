@@ -196,15 +196,15 @@ void main() {
     final days = await exportDaysCsv(nowUnix: now, utcOffsetSecs: offset);
     final dayLines = days.trim().split('\n');
     expect(dayLines.first,
-        'date,weekday,pause,target,target_set_manually,recorded,recorded_decimal,difference');
+        'date,weekday,pause,target,recorded,recorded_decimal,difference_to_target');
     // First day through "now", one row each.
     expect(dayLines[1], startsWith('2025-03-12,'));
     expect(dayLines.last, startsWith('2025-04-20,'));
     expect(dayLines.length, 1 + 40);
-    expect(dayLines[1], '2025-03-12,Wed,00:30,07:24,no,09:00,9.00,+01:36');
-    expect(dayLines[2], '2025-03-13,Thu,00:00,07:24,no,02:00,2.00,-05:24');
+    expect(dayLines[1], '2025-03-12,Wed,00:30,07:24,09:00,9.00,+01:36');
+    expect(dayLines[2], '2025-03-13,Thu,00:00,07:24,02:00,2.00,-05:24');
     // The new schedule from Friday 14th: 8h target.
-    expect(dayLines[3], '2025-03-14,Fri,00:00,08:00,no,00:00,0.00,-08:00');
+    expect(dayLines[3], '2025-03-14,Fri,00:00,08:00,00:00,0.00,-08:00');
 
     // Importing what was just exported changes nothing.
     var summary = await previewTimesCsv(csv: times);
