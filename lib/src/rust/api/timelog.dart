@@ -6,7 +6,7 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `day_view`, `decimal_hours`, `import_summary`, `local_time`, `optional_time`, `parse_date`, `week_view`, `with_store`
+// These functions are ignored because they are not marked as `pub`: `day_view`, `days_import_summary`, `decimal_hours`, `import_summary`, `local_time`, `optional_time`, `parse_date`, `week_view`, `with_store`
 
 /// Opens (or creates) the database. Call once at startup.
 Future<void> initStore({required String dbPath}) =>
@@ -88,6 +88,20 @@ Future<String> exportDaysCsv({
   utcOffsetSecs: utcOffsetSecs,
 );
 
+/// Tells a times file from a pauses-and-targets file by its header. The error
+/// explains the expected formats.
+Future<CsvFileKind> detectCsvKind({required String csv}) =>
+    RustLib.instance.api.crateApiTimelogDetectCsvKind(csv: csv);
+
+/// What importing this pauses-and-targets CSV would do. Writes nothing.
+Future<DaysImportSummary> previewDaysCsv({required String csv}) =>
+    RustLib.instance.api.crateApiTimelogPreviewDaysCsv(csv: csv);
+
+/// Sets pauses and targets of single days from a `date,pause,target` CSV.
+/// Empty cells keep the current value.
+Future<DaysImportSummary> importDaysCsv({required String csv}) =>
+    RustLib.instance.api.crateApiTimelogImportDaysCsv(csv: csv);
+
 /// What importing this times CSV would do. Writes nothing.
 Future<ImportSummary> previewTimesCsv({required String csv}) =>
     RustLib.instance.api.crateApiTimelogPreviewTimesCsv(csv: csv);
@@ -129,6 +143,15 @@ Future<void> setTargetSchedule({
   validFrom: validFrom,
   minutes: minutes,
 );
+
+/// What a CSV file holds, judged by its header row.
+enum CsvFileKind {
+  /// `start,stop`: punched stretches.
+  times,
+
+  /// `date,pause,target`: pauses and targets of single days.
+  days,
+}
 
 class DayView {
   final List<SliceView> slices;
@@ -193,6 +216,49 @@ class DayView {
           workedText == other.workedText &&
           diffText == other.diffText &&
           decimalHoursText == other.decimalHoursText;
+}
+
+/// What importing a `date,pause,target` file does (or would do).
+class DaysImportSummary {
+  /// Data rows in the file.
+  final int rows;
+
+  /// Days whose pause and/or target changes.
+  final int updated;
+
+  /// Days that already have the given values.
+  final int unchanged;
+
+  /// Of `updated`: days that replace an existing pause or manual target.
+  final int replaced;
+  final List<ImportConflictView> conflicts;
+
+  const DaysImportSummary({
+    required this.rows,
+    required this.updated,
+    required this.unchanged,
+    required this.replaced,
+    required this.conflicts,
+  });
+
+  @override
+  int get hashCode =>
+      rows.hashCode ^
+      updated.hashCode ^
+      unchanged.hashCode ^
+      replaced.hashCode ^
+      conflicts.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is DaysImportSummary &&
+          runtimeType == other.runtimeType &&
+          rows == other.rows &&
+          updated == other.updated &&
+          unchanged == other.unchanged &&
+          replaced == other.replaced &&
+          conflicts == other.conflicts;
 }
 
 /// A row of an imported file that could not be taken over.

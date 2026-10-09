@@ -67,7 +67,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.11.1';
 
   @override
-  int get rustContentHash => 1197562554;
+  int get rustContentHash => -215528601;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -89,6 +89,8 @@ abstract class RustLibApi extends BaseApi {
     required PlatformInt64 inId,
     PlatformInt64? outId,
   });
+
+  Future<CsvFileKind> crateApiTimelogDetectCsvKind({required String csv});
 
   Future<String> crateApiTimelogExportDaysCsv({
     required PlatformInt64 nowUnix,
@@ -115,6 +117,8 @@ abstract class RustLibApi extends BaseApi {
     required int utcOffsetSecs,
   });
 
+  Future<DaysImportSummary> crateApiTimelogImportDaysCsv({required String csv});
+
   Future<ImportSummary> crateApiTimelogImportTimesCsv({required String csv});
 
   Future<void> crateApiFormatterInitApp();
@@ -122,6 +126,10 @@ abstract class RustLibApi extends BaseApi {
   Future<void> crateApiTimelogInitStore({required String dbPath});
 
   Future<bool> crateApiTimelogIsPunchedIn();
+
+  Future<DaysImportSummary> crateApiTimelogPreviewDaysCsv({
+    required String csv,
+  });
 
   Future<ImportSummary> crateApiTimelogPreviewTimesCsv({required String csv});
 
@@ -243,6 +251,34 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<CsvFileKind> crateApiTimelogDetectCsvKind({required String csv}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(csv, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 3,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_csv_file_kind,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiTimelogDetectCsvKindConstMeta,
+        argValues: [csv],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTimelogDetectCsvKindConstMeta =>
+      const TaskConstMeta(debugName: "detect_csv_kind", argNames: ["csv"]);
+
+  @override
   Future<String> crateApiTimelogExportDaysCsv({
     required PlatformInt64 nowUnix,
     required int utcOffsetSecs,
@@ -256,7 +292,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 3,
+            funcId: 4,
             port: port_,
           );
         },
@@ -286,7 +322,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4,
+            funcId: 5,
             port: port_,
           );
         },
@@ -313,7 +349,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_i_64(durationInMinutes, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 5)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 6)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_String,
@@ -348,7 +384,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 6,
+            funcId: 7,
             port: port_,
           );
         },
@@ -378,7 +414,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 7,
+            funcId: 8,
             port: port_,
           );
         },
@@ -412,7 +448,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 8,
+            funcId: 9,
             port: port_,
           );
         },
@@ -433,6 +469,36 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   );
 
   @override
+  Future<DaysImportSummary> crateApiTimelogImportDaysCsv({
+    required String csv,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(csv, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 10,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_days_import_summary,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiTimelogImportDaysCsvConstMeta,
+        argValues: [csv],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTimelogImportDaysCsvConstMeta =>
+      const TaskConstMeta(debugName: "import_days_csv", argNames: ["csv"]);
+
+  @override
   Future<ImportSummary> crateApiTimelogImportTimesCsv({required String csv}) {
     return handler.executeNormal(
       NormalTask(
@@ -442,7 +508,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 9,
+            funcId: 11,
             port: port_,
           );
         },
@@ -469,7 +535,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 10,
+            funcId: 12,
             port: port_,
           );
         },
@@ -497,7 +563,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 11,
+            funcId: 13,
             port: port_,
           );
         },
@@ -524,7 +590,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 12,
+            funcId: 14,
             port: port_,
           );
         },
@@ -543,6 +609,36 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "is_punched_in", argNames: []);
 
   @override
+  Future<DaysImportSummary> crateApiTimelogPreviewDaysCsv({
+    required String csv,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(csv, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 15,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_days_import_summary,
+          decodeErrorData: sse_decode_String,
+        ),
+        constMeta: kCrateApiTimelogPreviewDaysCsvConstMeta,
+        argValues: [csv],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTimelogPreviewDaysCsvConstMeta =>
+      const TaskConstMeta(debugName: "preview_days_csv", argNames: ["csv"]);
+
+  @override
   Future<ImportSummary> crateApiTimelogPreviewTimesCsv({required String csv}) {
     return handler.executeNormal(
       NormalTask(
@@ -552,7 +648,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 13,
+            funcId: 16,
             port: port_,
           );
         },
@@ -586,7 +682,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 14,
+            funcId: 17,
             port: port_,
           );
         },
@@ -620,7 +716,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 15,
+            funcId: 18,
             port: port_,
           );
         },
@@ -654,7 +750,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 16,
+            funcId: 19,
             port: port_,
           );
         },
@@ -688,7 +784,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 17,
+            funcId: 20,
             port: port_,
           );
         },
@@ -731,7 +827,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 18,
+            funcId: 21,
             port: port_,
           );
         },
@@ -791,6 +887,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  CsvFileKind dco_decode_csv_file_kind(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return CsvFileKind.values[raw as int];
+  }
+
+  @protected
   DayView dco_decode_day_view(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -808,6 +910,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       workedText: dco_decode_String(arr[8]),
       diffText: dco_decode_String(arr[9]),
       decimalHoursText: dco_decode_String(arr[10]),
+    );
+  }
+
+  @protected
+  DaysImportSummary dco_decode_days_import_summary(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    return DaysImportSummary(
+      rows: dco_decode_u_32(arr[0]),
+      updated: dco_decode_u_32(arr[1]),
+      unchanged: dco_decode_u_32(arr[2]),
+      replaced: dco_decode_u_32(arr[3]),
+      conflicts: dco_decode_list_import_conflict_view(arr[4]),
     );
   }
 
@@ -997,6 +1114,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  CsvFileKind sse_decode_csv_file_kind(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return CsvFileKind.values[inner];
+  }
+
+  @protected
   DayView sse_decode_day_view(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_slices = sse_decode_list_slice_view(deserializer);
@@ -1022,6 +1146,25 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       workedText: var_workedText,
       diffText: var_diffText,
       decimalHoursText: var_decimalHoursText,
+    );
+  }
+
+  @protected
+  DaysImportSummary sse_decode_days_import_summary(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_rows = sse_decode_u_32(deserializer);
+    var var_updated = sse_decode_u_32(deserializer);
+    var var_unchanged = sse_decode_u_32(deserializer);
+    var var_replaced = sse_decode_u_32(deserializer);
+    var var_conflicts = sse_decode_list_import_conflict_view(deserializer);
+    return DaysImportSummary(
+      rows: var_rows,
+      updated: var_updated,
+      unchanged: var_unchanged,
+      replaced: var_replaced,
+      conflicts: var_conflicts,
     );
   }
 
@@ -1266,6 +1409,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_csv_file_kind(CsvFileKind self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
   void sse_encode_day_view(DayView self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_list_slice_view(self.slices, serializer);
@@ -1279,6 +1428,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.workedText, serializer);
     sse_encode_String(self.diffText, serializer);
     sse_encode_String(self.decimalHoursText, serializer);
+  }
+
+  @protected
+  void sse_encode_days_import_summary(
+    DaysImportSummary self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_u_32(self.rows, serializer);
+    sse_encode_u_32(self.updated, serializer);
+    sse_encode_u_32(self.unchanged, serializer);
+    sse_encode_u_32(self.replaced, serializer);
+    sse_encode_list_import_conflict_view(self.conflicts, serializer);
   }
 
   @protected

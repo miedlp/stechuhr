@@ -32,7 +32,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw);
 
   @protected
+  CsvFileKind dco_decode_csv_file_kind(dynamic raw);
+
+  @protected
   DayView dco_decode_day_view(dynamic raw);
+
+  @protected
+  DaysImportSummary dco_decode_days_import_summary(dynamic raw);
 
   @protected
   int dco_decode_i_32(dynamic raw);
@@ -101,7 +107,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer);
 
   @protected
+  CsvFileKind sse_decode_csv_file_kind(SseDeserializer deserializer);
+
+  @protected
   DayView sse_decode_day_view(SseDeserializer deserializer);
+
+  @protected
+  DaysImportSummary sse_decode_days_import_summary(
+    SseDeserializer deserializer,
+  );
 
   @protected
   int sse_decode_i_32(SseDeserializer deserializer);
@@ -177,7 +191,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_csv_file_kind(CsvFileKind self, SseSerializer serializer);
+
+  @protected
   void sse_encode_day_view(DayView self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_days_import_summary(
+    DaysImportSummary self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_i_32(int self, SseSerializer serializer);

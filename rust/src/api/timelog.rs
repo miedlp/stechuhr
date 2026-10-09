@@ -14,7 +14,7 @@ use std::sync::Mutex;
 use chrono::{Datelike, DateTime, Duration, FixedOffset, NaiveDate, TimeZone};
 
 use crate::api::formatter::format_duration;
-use crate::csv_io::ImportReport;
+use crate::csv_io::{CsvKind, DaysImportReport, ImportReport};
 use crate::db::{PunchKind, Store};
 use crate::report::{DayReport, WeekReport};
 
@@ -145,6 +145,41 @@ fn import_summary(r: ImportReport) -> ImportSummary {
         rows: r.rows as u32,
         added: r.added as u32,
         duplicates: r.duplicates as u32,
+        conflicts: r
+            .conflicts
+            .into_iter()
+            .map(|c| ImportConflictView { line: c.line as u32, text: c.text, reason: c.reason })
+            .collect(),
+    }
+}
+
+/// What a CSV file holds, judged by its header row.
+pub enum CsvFileKind {
+    /// `start,stop`: punched stretches.
+    Times,
+    /// `date,pause,target`: pauses and targets of single days.
+    Days,
+}
+
+/// What importing a `date,pause,target` file does (or would do).
+pub struct DaysImportSummary {
+    /// Data rows in the file.
+    pub rows: u32,
+    /// Days whose pause and/or target changes.
+    pub updated: u32,
+    /// Days that already have the given values.
+    pub unchanged: u32,
+    /// Of `updated`: days that replace an existing pause or manual target.
+    pub replaced: u32,
+    pub conflicts: Vec<ImportConflictView>,
+}
+
+fn days_import_summary(r: DaysImportReport) -> DaysImportSummary {
+    DaysImportSummary {
+        rows: r.rows as u32,
+        updated: r.updated as u32,
+        unchanged: r.unchanged as u32,
+        replaced: r.replaced as u32,
         conflicts: r
             .conflicts
             .into_iter()
@@ -284,6 +319,28 @@ pub fn export_days_csv(now_unix: i64, utc_offset_secs: i32) -> Result<String, St
     with_store(|s| s.export_days_csv(now))
 }
 
+/// Tells a times file from a pauses-and-targets file by its header. The error
+/// explains the expected formats.
+pub fn detect_csv_kind(csv: String) -> Result<CsvFileKind, String> {
+    crate::csv_io::detect_kind(&csv)
+        .map(|k| match k {
+            CsvKind::Times => CsvFileKind::Times,
+            CsvKind::Days => CsvFileKind::Days,
+        })
+        .map_err(|e| e.to_string())
+}
+
+/// What importing this pauses-and-targets CSV would do. Writes nothing.
+pub fn preview_days_csv(csv: String) -> Result<DaysImportSummary, String> {
+    with_store(|s| s.import_days_csv(&csv, false)).map(days_import_summary)
+}
+
+/// Sets pauses and targets of single days from a `date,pause,target` CSV.
+/// Empty cells keep the current value.
+pub fn import_days_csv(csv: String) -> Result<DaysImportSummary, String> {
+    with_store(|s| s.import_days_csv(&csv, true)).map(days_import_summary)
+}
+
 /// What importing this times CSV would do. Writes nothing.
 pub fn preview_times_csv(csv: String) -> Result<ImportSummary, String> {
     with_store(|s| s.import_times_csv(&csv, false)).map(import_summary)
@@ -409,6 +466,17 @@ mod tests {
         assert_eq!(v.conflicts.len(), 1);
         assert_eq!((v.conflicts[0].line, v.conflicts[0].text.as_str()), (2, "nonsense,"));
         assert!(v.conflicts[0].reason.contains("invalid start"));
+    }
+
+    #[test]
+    fn days_import_summary_carries_the_counts() {
+        let store = Store::open_in_memory().unwrap();
+        let report = store
+            .import_days_csv("date,pause,target\n2026-10-05,00:30,\nnope,00:10,\n", false)
+            .unwrap();
+        let v = days_import_summary(report);
+        assert_eq!((v.rows, v.updated, v.unchanged, v.replaced), (2, 1, 0, 0));
+        assert_eq!((v.conflicts[0].line, v.conflicts[0].text.as_str()), (3, "nope,00:10,"));
     }
 
     #[test]
