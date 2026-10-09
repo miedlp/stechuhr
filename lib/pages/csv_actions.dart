@@ -86,33 +86,46 @@ Future<void> importCsv(BuildContext context, {VoidCallback? onImported}) async {
   }
 }
 
-/// Returns the message to show after importing, or `null` if cancelled.
+/// Returns the message to show after importing, or `null` if nothing was
+/// imported (cancelled, or the file has problems).
 Future<String?> _importTimes(BuildContext context, String text) async {
   final preview = await previewTimesCsv(csv: text);
   if (!context.mounted) return null;
+  if (preview.conflicts.isNotEmpty) {
+    await _showProblems(context, preview.conflicts);
+    return null;
+  }
   final confirmed = await showDialog<bool>(
     context: context,
     builder: (_) => _PreviewDialog(
       title: 'Import times',
       summary: [
-        '${preview.rows} rows in the file:',
-        '• ${preview.added} new, will be added',
-        '• ${preview.duplicates} already present, skipped',
-        '• ${preview.conflicts.length} conflicts, skipped',
+        '${preview.rows} rows in the file, covering '
+            '${preview.daysReplaced} days:',
+        '• ${preview.added} stretches will be added',
+        '• ${preview.unchanged} are already in the app',
+        if (preview.removed > 0)
+          '• ${preview.removed} existing stretches on these days are not in '
+              'the file and will be DELETED',
       ],
-      conflicts: preview.conflicts,
-      note: 'Existing times are never changed or deleted.',
-      confirmLabel: preview.added > 0 ? 'Import ${preview.added}' : null,
+      note:
+          'Days in the file are replaced as a whole. Other days are not '
+          'touched.',
+      confirmLabel: preview.added > 0 || preview.removed > 0 ? 'Import' : null,
     ),
   );
   if (confirmed != true) return null;
   final done = await importTimesCsv(csv: text);
-  return 'Imported ${done.added} times';
+  return 'Imported ${done.added} times, deleted ${done.removed}';
 }
 
 Future<String?> _importDays(BuildContext context, String text) async {
   final preview = await previewDaysCsv(csv: text);
   if (!context.mounted) return null;
+  if (preview.conflicts.isNotEmpty) {
+    await _showProblems(context, preview.conflicts);
+    return null;
+  }
   final confirmed = await showDialog<bool>(
     context: context,
     builder: (_) => _PreviewDialog(
@@ -124,9 +137,7 @@ Future<String?> _importDays(BuildContext context, String text) async {
           '   (${preview.replaced} of them replace an existing pause or '
               'manually set target)',
         '• ${preview.unchanged} days already have these values, unchanged',
-        '• ${preview.conflicts.length} conflicts, skipped',
       ],
-      conflicts: preview.conflicts,
       note:
           'Cells left empty keep the current value. Recorded times are not '
           'touched.',
@@ -136,6 +147,47 @@ Future<String?> _importDays(BuildContext context, String text) async {
   if (confirmed != true) return null;
   final done = await importDaysCsv(csv: text);
   return 'Updated ${done.updated} days';
+}
+
+/// The file is refused as a whole: list every row that is the reason.
+Future<void> _showProblems(
+  BuildContext context,
+  List<ImportConflictView> problems,
+) {
+  return showDialog<void>(
+    context: context,
+    builder: (_) => AlertDialog(
+      title: const Text('Nothing was imported'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              problems.length == 1
+                  ? 'This row has a problem. Please fix it and try again:'
+                  : 'These ${problems.length} rows have problems. Please fix '
+                        'them and try again:',
+            ),
+            for (final p in problems)
+              Padding(
+                padding: const EdgeInsets.only(top: 10.0),
+                child: Text(
+                  'Line ${p.line}: ${p.reason}\n${p.text}',
+                  style: const TextStyle(fontSize: 12),
+                ),
+              ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('OK'),
+        ),
+      ],
+    ),
+  );
 }
 
 class _ImportHelpDialog extends StatelessWidget {
@@ -164,7 +216,9 @@ class _ImportHelpDialog extends StatelessWidget {
             const Text(
               'The file needs a header row as shown below. Columns may be '
               'separated by , or ;. Two kinds of files are understood, '
-              'recognised by their header.',
+              'recognised by their header.\n\n'
+              'You see a preview before anything changes. If any row is '
+              'malformed, nothing is imported and all faulty rows are listed.',
               style: _small,
             ),
             const SizedBox(height: 12),
@@ -179,8 +233,10 @@ class _ImportHelpDialog extends StatelessWidget {
               '• Timestamps: date, T, time and UTC offset.\n'
               '• Leave stop empty for a stretch that is still running '
               '(only the last one can be).\n'
-              '• Times already in the app are skipped, rows that overlap them '
-              'are reported. Nothing is ever deleted.\n'
+              '• Every day that appears in the file is replaced as a whole: '
+              'the stretches of that day in the app are deleted and the ones '
+              'in the file are put in. A stretch belongs to the day it starts '
+              'on. Days that are not in the file are not touched.\n'
               '• This is the format of the exported times file.',
               style: _small,
             ),
@@ -199,8 +255,7 @@ class _ImportHelpDialog extends StatelessWidget {
             const Text(
               '• Date as YYYY-MM-DD, durations as HH:MM (up to 24:00).\n'
               '• An empty cell keeps the current value.\n'
-              '• Pauses and manually set targets of these days are replaced; '
-              'you see a preview first.\n'
+              '• Pauses and manually set targets of these days are replaced.\n'
               '• A target equal to the default target of that weekday needs no '
               'manual target and removes one.\n'
               '• The exported days file is for spreadsheets only and cannot be '
@@ -224,19 +279,17 @@ class _ImportHelpDialog extends StatelessWidget {
   }
 }
 
-/// What importing would do, with the rows that cannot be taken over.
+/// What importing would do, to be confirmed.
 class _PreviewDialog extends StatelessWidget {
   const _PreviewDialog({
     required this.title,
     required this.summary,
-    required this.conflicts,
     required this.note,
     required this.confirmLabel,
   });
 
   final String title;
   final List<String> summary;
-  final List<ImportConflictView> conflicts;
   final String note;
 
   /// `null` if there is nothing to do.
@@ -252,21 +305,6 @@ class _PreviewDialog extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             for (final line in summary) Text(line),
-            if (conflicts.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              const Text(
-                'Conflicts',
-                style: TextStyle(fontWeight: FontWeight.bold),
-              ),
-              for (final c in conflicts)
-                Padding(
-                  padding: const EdgeInsets.only(top: 6.0),
-                  child: Text(
-                    'Line ${c.line}: ${c.reason}\n${c.text}',
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                ),
-            ],
             const SizedBox(height: 12),
             Text(
               note,
