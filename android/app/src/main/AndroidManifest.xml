@@ -1,4 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Google Drive sync. Debug and profile builds get this from Flutter's own
+         manifests, release builds need it here. -->
+    <uses-permission android:name="android.permission.INTERNET"/>
     <application
         android:label="stechuhr"
         android:name="${applicationName}"

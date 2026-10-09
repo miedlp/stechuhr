@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:stechuhr/pages/csv_actions.dart';
 import 'package:stechuhr/pages/day.dart';
 import 'package:stechuhr/pages/schedule.dart';
+import 'package:stechuhr/pages/sync.dart';
 import 'package:stechuhr/pages/week.dart';
 import 'package:stechuhr/src/rust/api/timelog.dart';
 import 'package:stechuhr/util/time.dart';
@@ -84,8 +85,10 @@ class _OverviewPageState extends State<OverviewPage> {
   }
 
   Future<void> _openWeek() async {
-    await Navigator.push(context,
-        MaterialPageRoute(builder: (_) => WeekPage(initialDate: DateTime.now())));
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => WeekPage(initialDate: DateTime.now())),
+    );
     await _refresh();
   }
 
@@ -98,6 +101,16 @@ class _OverviewPageState extends State<OverviewPage> {
   Future<void> _importCsv() {
     Navigator.pop(context);
     return importCsv(context, onImported: _refresh);
+  }
+
+  Future<void> _openSync() async {
+    Navigator.pop(context); // close the drawer
+    // The page reports whether a sync replaced the data on this device.
+    await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => const SyncPage()),
+    );
+    await _refresh();
   }
 
   Future<void> _openSchedule() async {
@@ -189,13 +202,7 @@ class _OverviewPageState extends State<OverviewPage> {
               subtitle: const Text('times, or pauses and targets'),
               onTap: _importCsv,
             ),
-            ListTile(
-              title: const Text('Google Drive Sync'),
-              onTap: () {
-                // TODO PMi: settings for sync to google drive
-                Navigator.pop(context);
-              },
-            ),
+            ListTile(title: const Text('Google Drive Sync'), onTap: _openSync),
           ],
         ),
       ),

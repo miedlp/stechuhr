@@ -23,7 +23,13 @@ class SchedulePage extends StatefulWidget {
 
 class _SchedulePageState extends State<SchedulePage> {
   static const weekdays = [
-    'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'
+    'Monday',
+    'Tuesday',
+    'Wednesday',
+    'Thursday',
+    'Friday',
+    'Saturday',
+    'Sunday',
   ];
 
   DateTime validFrom = DateTime.now();
@@ -63,7 +69,9 @@ class _SchedulePageState extends State<SchedulePage> {
 
   Future<void> _save() async {
     await setTargetSchedule(
-        validFrom: dateKey(validFrom), minutes: Int32List.fromList(minutes!));
+      validFrom: dateKey(validFrom),
+      minutes: Int32List.fromList(minutes!),
+    );
     if (mounted) Navigator.pop(context, true);
   }
 
@@ -94,8 +102,11 @@ class _SchedulePageState extends State<SchedulePage> {
                 ListTile(
                   title: const Text('Weekly total'),
                   trailing: Text(
-                      formatDuration(durationInMinutes: m.fold(0, (a, b) => a + b)),
-                      style: const TextStyle(fontWeight: FontWeight.bold)),
+                    formatDuration(
+                      durationInMinutes: m.fold(0, (a, b) => a + b),
+                    ),
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
                 ),
                 const SizedBox(height: 16),
                 FilledButton(onPressed: _save, child: const Text('Save')),

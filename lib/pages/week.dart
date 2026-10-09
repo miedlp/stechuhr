@@ -45,7 +45,10 @@ class _WeekPageState extends State<WeekPage> {
   Future<void> _load() async {
     final shown = date;
     final v = await getWeek(
-        date: dateKey(shown), nowUnix: nowUnix(), utcOffsetSecs: utcOffsetSecs());
+      date: dateKey(shown),
+      nowUnix: nowUnix(),
+      utcOffsetSecs: utcOffsetSecs(),
+    );
     if (mounted && shown == date) setState(() => view = v);
   }
 
@@ -60,7 +63,9 @@ class _WeekPageState extends State<WeekPage> {
   Future<void> _openDay(String isoDate) async {
     final d = DateTime.parse(isoDate);
     await Navigator.push(
-        context, MaterialPageRoute(builder: (_) => DayPage(initialDate: d)));
+      context,
+      MaterialPageRoute(builder: (_) => DayPage(initialDate: d)),
+    );
     await _load();
   }
 
@@ -120,8 +125,14 @@ class _WeekTable extends StatelessWidget {
   static const _bold = TextStyle(fontSize: 11, fontWeight: FontWeight.bold);
 
   Widget _row(WeekRowView r, {TextStyle style = _style, VoidCallback? onTap}) {
-    Widget cell(String text, {int flex = 3, TextAlign align = TextAlign.right}) =>
-        Expanded(flex: flex, child: Text(text, style: style, textAlign: align));
+    Widget cell(
+      String text, {
+      int flex = 3,
+      TextAlign align = TextAlign.right,
+    }) => Expanded(
+      flex: flex,
+      child: Text(text, style: style, textAlign: align),
+    );
     return InkWell(
       onTap: onTap,
       child: Padding(
