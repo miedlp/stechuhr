@@ -183,6 +183,57 @@ void main() {
     expect(await isPunchedIn(), isFalse);
   });
 
+  testWidgets('CSV export and import', (tester) async {
+    final now = at(2025, 4, 20, 12, 0);
+
+    final times = await exportTimesCsv();
+    final timeLines = times.trim().split('\n');
+    expect(timeLines.first, 'start,stop');
+    expect(timeLines, contains('2025-03-12T08:00:00+01:00,2025-03-12T12:00:00+01:00'));
+    expect(timeLines, contains('2025-03-12T23:00:00+01:00,2025-03-13T02:00:00+01:00'));
+    expect(timeLines, contains('2025-04-07T08:00:00+01:00,2025-04-07T12:30:00+01:00'));
+
+    final days = await exportDaysCsv(nowUnix: now, utcOffsetSecs: offset);
+    final dayLines = days.trim().split('\n');
+    expect(dayLines.first,
+        'date,weekday,pause,target,target_set_manually,recorded,recorded_decimal,difference');
+    // First day through "now", one row each.
+    expect(dayLines[1], startsWith('2025-03-12,'));
+    expect(dayLines.last, startsWith('2025-04-20,'));
+    expect(dayLines.length, 1 + 40);
+    expect(dayLines[1], '2025-03-12,Wed,00:30,07:24,no,09:00,9.00,+01:36');
+    expect(dayLines[2], '2025-03-13,Thu,00:00,07:24,no,02:00,2.00,-05:24');
+    // The new schedule from Friday 14th: 8h target.
+    expect(dayLines[3], '2025-03-14,Fri,00:00,08:00,no,00:00,0.00,-08:00');
+
+    // Importing what was just exported changes nothing.
+    var summary = await previewTimesCsv(csv: times);
+    expect((summary.added, summary.conflicts.length), (0, 0));
+    expect(summary.duplicates, summary.rows);
+    summary = await importTimesCsv(csv: times);
+    expect(summary.added, 0);
+    expect(await exportTimesCsv(), times);
+
+    // A file with a new stretch, a duplicate and an overlapping row.
+    const file = 'start,stop\n'
+        '2025-05-05T08:00:00+01:00,2025-05-05T09:00:00+01:00\n'
+        '2025-04-07T08:00:00+01:00,2025-04-07T12:30:00+01:00\n'
+        '2025-04-07T09:00:00+01:00,2025-04-07T10:00:00+01:00\n';
+    final preview = await previewTimesCsv(csv: file);
+    expect((preview.rows, preview.added, preview.duplicates), (3, 1, 1));
+    expect(preview.conflicts.single.line, 4);
+    expect(preview.conflicts.single.reason, contains('overlaps'));
+    expect((await dayAt('2025-05-05', now)).slices, isEmpty, reason: 'preview writes nothing');
+
+    await importTimesCsv(csv: file);
+    expect((await dayAt('2025-05-05', now)).workedText, '01h 00m');
+    expect((await dayAt('2025-04-07', now)).workedText, '08h 30m', reason: 'untouched');
+
+    // A days file is not a times file.
+    await expectLater(previewTimesCsv(csv: days),
+        throwsA(predicate((e) => e.toString().contains('header'))));
+  });
+
   testWidgets('UI: punch in and out, then see it in the day view',
       (tester) async {
     tester.view.physicalSize = const Size(375, 812);

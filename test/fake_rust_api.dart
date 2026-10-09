@@ -237,6 +237,43 @@ class FakeRustLibApi implements RustLibApi {
     );
   }
 
+  /// What the next preview/import reports.
+  ImportSummary importResult = const ImportSummary(
+      rows: 0, added: 0, duplicates: 0, conflicts: []);
+
+  @override
+  Future<String> crateApiTimelogExportTimesCsv() async {
+    calls.add('exportTimesCsv');
+    return 'start,stop\nTIMES\n';
+  }
+
+  @override
+  Future<String> crateApiTimelogExportDaysCsv({
+    required int nowUnix,
+    required int utcOffsetSecs,
+  }) async {
+    calls.add('exportDaysCsv');
+    return 'date,weekday\nDAYS\n';
+  }
+
+  @override
+  Future<ImportSummary> crateApiTimelogPreviewTimesCsv({
+    required String csv,
+  }) async {
+    calls.add('previewTimesCsv($csv)');
+    _maybeFail();
+    return importResult;
+  }
+
+  @override
+  Future<ImportSummary> crateApiTimelogImportTimesCsv({
+    required String csv,
+  }) async {
+    calls.add('importTimesCsv($csv)');
+    _maybeFail();
+    return importResult;
+  }
+
   @override
   Future<void> crateApiTimelogSetPause({
     required String date,

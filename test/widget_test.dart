@@ -7,10 +7,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/intl.dart';
 
 import 'package:stechuhr/main.dart';
+import 'package:stechuhr/services/csv_files.dart';
+import 'package:stechuhr/src/rust/api/timelog.dart';
 import 'package:stechuhr/src/rust/frb_generated.dart';
 import 'package:stechuhr/util/time.dart';
 import 'package:stechuhr/widgets/buttons.dart';
 
+import 'fake_csv_files.dart';
 import 'fake_rust_api.dart';
 
 void main() {
@@ -18,7 +21,12 @@ void main() {
   // is shared and reset for every test.
   final api = FakeRustLibApi();
   setUpAll(() => RustLib.initMock(api: api));
-  setUp(api.reset);
+  final files = FakeCsvFiles();
+  setUp(() {
+    api.reset();
+    files.reset();
+    csvFiles = files;
+  });
 
   Future<void> pumpApp(WidgetTester tester) async {
     tester.view.physicalSize = const Size(375, 812);
@@ -393,6 +401,126 @@ void main() {
       expect(find.text('the times would overlap other punches'),
           findsOneWidget);
       expect(find.text('09:30'), findsOneWidget);
+    });
+  });
+
+  group('CSV export and import', () {
+    Future<void> chooseFromDrawer(WidgetTester tester, String entry) async {
+      await tester.tap(find.byTooltip('Settings'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(entry));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('export saves a times file and a days file', (tester) async {
+      await pumpApp(tester);
+      await chooseFromDrawer(tester, 'Export CSV');
+
+      final today = dateKey(DateTime.now());
+      expect(files.saved.map((e) => e.key),
+          ['stechuhr-times-$today.csv', 'stechuhr-days-$today.csv']);
+      expect(files.saved[0].value, 'start,stop\nTIMES\n');
+      expect(files.saved[1].value, 'date,weekday\nDAYS\n');
+      expect(find.text('Exported times and days'), findsOneWidget);
+    });
+
+    testWidgets('cancelling the first save dialog stops the export',
+        (tester) async {
+      files.saveAnswers = [false];
+      await pumpApp(tester);
+      await chooseFromDrawer(tester, 'Export CSV');
+
+      expect(files.dialogTitles, ['Save times (1 of 2)']);
+      expect(files.saved, isEmpty);
+      expect(find.textContaining('Exported'), findsNothing);
+    });
+
+    testWidgets('cancelling the second one keeps the times file',
+        (tester) async {
+      files.saveAnswers = [true, false];
+      await pumpApp(tester);
+      await chooseFromDrawer(tester, 'Export CSV');
+
+      expect(files.saved.length, 1);
+      expect(find.text('Exported times only'), findsOneWidget);
+    });
+
+    testWidgets('import shows a preview with conflicts and then imports',
+        (tester) async {
+      files.pickAnswer = 'start,stop\nROWS\n';
+      api.importResult = const ImportSummary(
+        rows: 4,
+        added: 2,
+        duplicates: 1,
+        conflicts: [
+          ImportConflictView(
+              line: 5, text: '2026-10-08T11:00:00+02:00,', reason: 'overlaps another stretch'),
+        ],
+      );
+      await pumpApp(tester);
+      await chooseFromDrawer(tester, 'Import CSV');
+
+      expect(find.text('Import times'), findsOneWidget);
+      expect(find.text('4 rows in the file:'), findsOneWidget);
+      expect(find.text('• 2 new, will be added'), findsOneWidget);
+      expect(find.text('• 1 already present, skipped'), findsOneWidget);
+      expect(find.text('• 1 conflicts, skipped'), findsOneWidget);
+      expect(find.textContaining('Line 5: overlaps another stretch'),
+          findsOneWidget);
+      // Nothing written yet.
+      expect(api.calls.where((c) => c.startsWith('importTimesCsv')), isEmpty);
+
+      await tester.tap(find.text('Import 2'));
+      await tester.pumpAndSettle();
+
+      expect(api.calls.last, 'importTimesCsv(start,stop\nROWS\n)');
+      expect(find.text('Imported 2 times'), findsOneWidget);
+    });
+
+    testWidgets('cancelling the preview imports nothing', (tester) async {
+      files.pickAnswer = 'start,stop\n';
+      api.importResult =
+          const ImportSummary(rows: 1, added: 1, duplicates: 0, conflicts: []);
+      await pumpApp(tester);
+      await chooseFromDrawer(tester, 'Import CSV');
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+
+      expect(api.calls.where((c) => c.startsWith('importTimesCsv')), isEmpty);
+      expect(find.textContaining('Imported'), findsNothing);
+    });
+
+    testWidgets('a file with nothing new offers only to close',
+        (tester) async {
+      files.pickAnswer = 'start,stop\n';
+      api.importResult =
+          const ImportSummary(rows: 3, added: 0, duplicates: 3, conflicts: []);
+      await pumpApp(tester);
+      await chooseFromDrawer(tester, 'Import CSV');
+
+      expect(find.text('• 3 already present, skipped'), findsOneWidget);
+      expect(find.textContaining('Import 0'), findsNothing);
+      expect(find.text('Close'), findsOneWidget);
+    });
+
+    testWidgets('cancelling the file dialog does nothing', (tester) async {
+      files.pickAnswer = null;
+      await pumpApp(tester);
+      await chooseFromDrawer(tester, 'Import CSV');
+
+      expect(api.calls, isEmpty);
+      expect(find.text('Import times'), findsNothing);
+    });
+
+    testWidgets('an unusable file shows the reason', (tester) async {
+      files.pickAnswer = 'date,weekday\n';
+      api.failNext = 'cannot read the CSV file: expected the header start,stop';
+      await pumpApp(tester);
+      await chooseFromDrawer(tester, 'Import CSV');
+
+      expect(find.textContaining('Import failed: cannot read the CSV file'),
+          findsOneWidget);
+      expect(find.text('Import times'), findsNothing);
     });
   });
 }
