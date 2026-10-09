@@ -236,7 +236,7 @@ fn parse_date(date: &str) -> Result<NaiveDate, String> {
     date.parse().map_err(|_| format!("invalid date '{date}', expected YYYY-MM-DD"))
 }
 
-fn local_time(unix_secs: i64, utc_offset_secs: i32) -> Result<DateTime<FixedOffset>, String> {
+pub(crate) fn local_time(unix_secs: i64, utc_offset_secs: i32) -> Result<DateTime<FixedOffset>, String> {
     FixedOffset::east_opt(utc_offset_secs)
         .and_then(|o| o.timestamp_opt(unix_secs, 0).single())
         .ok_or_else(|| format!("invalid time {unix_secs} / offset {utc_offset_secs}"))
@@ -253,7 +253,7 @@ fn optional_time(
     }
 }
 
-fn with_store<T>(f: impl FnOnce(&Store) -> crate::db::Result<T>) -> Result<T, String> {
+pub(crate) fn with_store<T>(f: impl FnOnce(&Store) -> crate::db::Result<T>) -> Result<T, String> {
     let guard = STORE.lock().map_err(|_| "database lock poisoned".to_string())?;
     let store = guard.as_ref().ok_or("database not initialised")?;
     f(store).map_err(|e| e.to_string())

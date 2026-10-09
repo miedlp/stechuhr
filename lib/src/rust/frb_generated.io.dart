@@ -4,6 +4,7 @@
 // ignore_for_file: unused_import, unused_element, unnecessary_import, duplicate_ignore, invalid_use_of_internal_member, annotate_overrides, non_constant_identifier_names, curly_braces_in_flow_control_structures, prefer_const_literals_to_create_immutables, unused_field
 
 import 'api/formatter.dart';
+import 'api/sync.dart';
 import 'api/timelog.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -30,6 +31,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw);
+
+  @protected
+  SnapshotInfoView dco_decode_box_autoadd_snapshot_info_view(dynamic raw);
 
   @protected
   CsvFileKind dco_decode_csv_file_kind(dynamic raw);
@@ -71,13 +75,28 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<WeekRowView> dco_decode_list_week_row_view(dynamic raw);
 
   @protected
+  String? dco_decode_opt_String(dynamic raw);
+
+  @protected
   int? dco_decode_opt_box_autoadd_i_32(dynamic raw);
 
   @protected
   PlatformInt64? dco_decode_opt_box_autoadd_i_64(dynamic raw);
 
   @protected
+  SnapshotInfoView? dco_decode_opt_box_autoadd_snapshot_info_view(dynamic raw);
+
+  @protected
   SliceView dco_decode_slice_view(dynamic raw);
+
+  @protected
+  SnapshotInfoView dco_decode_snapshot_info_view(dynamic raw);
+
+  @protected
+  SyncActionView dco_decode_sync_action_view(dynamic raw);
+
+  @protected
+  SyncPlanView dco_decode_sync_plan_view(dynamic raw);
 
   @protected
   int dco_decode_u_32(dynamic raw);
@@ -105,6 +124,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer);
+
+  @protected
+  SnapshotInfoView sse_decode_box_autoadd_snapshot_info_view(
+    SseDeserializer deserializer,
+  );
 
   @protected
   CsvFileKind sse_decode_csv_file_kind(SseDeserializer deserializer);
@@ -152,13 +176,30 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<WeekRowView> sse_decode_list_week_row_view(SseDeserializer deserializer);
 
   @protected
+  String? sse_decode_opt_String(SseDeserializer deserializer);
+
+  @protected
   int? sse_decode_opt_box_autoadd_i_32(SseDeserializer deserializer);
 
   @protected
   PlatformInt64? sse_decode_opt_box_autoadd_i_64(SseDeserializer deserializer);
 
   @protected
+  SnapshotInfoView? sse_decode_opt_box_autoadd_snapshot_info_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   SliceView sse_decode_slice_view(SseDeserializer deserializer);
+
+  @protected
+  SnapshotInfoView sse_decode_snapshot_info_view(SseDeserializer deserializer);
+
+  @protected
+  SyncActionView sse_decode_sync_action_view(SseDeserializer deserializer);
+
+  @protected
+  SyncPlanView sse_decode_sync_plan_view(SseDeserializer deserializer);
 
   @protected
   int sse_decode_u_32(SseDeserializer deserializer);
@@ -187,6 +228,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_i_64(
     PlatformInt64 self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_snapshot_info_view(
+    SnapshotInfoView self,
     SseSerializer serializer,
   );
 
@@ -254,6 +301,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_String(String? self, SseSerializer serializer);
+
+  @protected
   void sse_encode_opt_box_autoadd_i_32(int? self, SseSerializer serializer);
 
   @protected
@@ -263,7 +313,28 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_snapshot_info_view(
+    SnapshotInfoView? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_slice_view(SliceView self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_snapshot_info_view(
+    SnapshotInfoView self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_sync_action_view(
+    SyncActionView self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_sync_plan_view(SyncPlanView self, SseSerializer serializer);
 
   @protected
   void sse_encode_u_32(int self, SseSerializer serializer);
