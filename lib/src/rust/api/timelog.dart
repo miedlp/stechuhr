@@ -6,7 +6,7 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `day_view`, `decimal_hours`, `local_time`, `optional_time`, `parse_date`, `week_view`, `with_store`
+// These functions are ignored because they are not marked as `pub`: `day_view`, `decimal_hours`, `import_summary`, `local_time`, `optional_time`, `parse_date`, `week_view`, `with_store`
 
 /// Opens (or creates) the database. Call once at startup.
 Future<void> initStore({required String dbPath}) =>
@@ -74,6 +74,28 @@ Future<void> deleteInterval({
   inId: inId,
   outId: outId,
 );
+
+/// All punched stretches as CSV text (`start,stop`), oldest first.
+Future<String> exportTimesCsv() =>
+    RustLib.instance.api.crateApiTimelogExportTimesCsv();
+
+/// One CSV row per day with pause, target and statistics, for spreadsheets.
+Future<String> exportDaysCsv({
+  required PlatformInt64 nowUnix,
+  required int utcOffsetSecs,
+}) => RustLib.instance.api.crateApiTimelogExportDaysCsv(
+  nowUnix: nowUnix,
+  utcOffsetSecs: utcOffsetSecs,
+);
+
+/// What importing this times CSV would do. Writes nothing.
+Future<ImportSummary> previewTimesCsv({required String csv}) =>
+    RustLib.instance.api.crateApiTimelogPreviewTimesCsv(csv: csv);
+
+/// Merges a times CSV into the data: existing stretches are skipped, rows that
+/// overlap existing ones are reported, nothing present is changed or deleted.
+Future<ImportSummary> importTimesCsv({required String csv}) =>
+    RustLib.instance.api.crateApiTimelogImportTimesCsv(csv: csv);
 
 /// The Monday-to-Sunday week containing `date`.
 Future<WeekView> getWeek({
@@ -171,6 +193,65 @@ class DayView {
           workedText == other.workedText &&
           diffText == other.diffText &&
           decimalHoursText == other.decimalHoursText;
+}
+
+/// A row of an imported file that could not be taken over.
+class ImportConflictView {
+  /// Line in the file (the header is line 1).
+  final int line;
+  final String text;
+  final String reason;
+
+  const ImportConflictView({
+    required this.line,
+    required this.text,
+    required this.reason,
+  });
+
+  @override
+  int get hashCode => line.hashCode ^ text.hashCode ^ reason.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ImportConflictView &&
+          runtimeType == other.runtimeType &&
+          line == other.line &&
+          text == other.text &&
+          reason == other.reason;
+}
+
+class ImportSummary {
+  /// Data rows in the file.
+  final int rows;
+
+  /// Stretches added (in a preview: that would be added).
+  final int added;
+
+  /// Rows that match a stretch that is already present.
+  final int duplicates;
+  final List<ImportConflictView> conflicts;
+
+  const ImportSummary({
+    required this.rows,
+    required this.added,
+    required this.duplicates,
+    required this.conflicts,
+  });
+
+  @override
+  int get hashCode =>
+      rows.hashCode ^ added.hashCode ^ duplicates.hashCode ^ conflicts.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ImportSummary &&
+          runtimeType == other.runtimeType &&
+          rows == other.rows &&
+          added == other.added &&
+          duplicates == other.duplicates &&
+          conflicts == other.conflicts;
 }
 
 /// One worked stretch on the displayed day, with times in the local time of the punch.

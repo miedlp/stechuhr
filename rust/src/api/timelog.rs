@@ -14,6 +14,7 @@ use std::sync::Mutex;
 use chrono::{Datelike, DateTime, Duration, FixedOffset, NaiveDate, TimeZone};
 
 use crate::api::formatter::format_duration;
+use crate::csv_io::ImportReport;
 use crate::db::{PunchKind, Store};
 use crate::report::{DayReport, WeekReport};
 
@@ -119,6 +120,37 @@ pub struct WeekView {
     /// Monday to Sunday.
     pub days: Vec<WeekRowView>,
     pub total: WeekRowView,
+}
+
+/// A row of an imported file that could not be taken over.
+pub struct ImportConflictView {
+    /// Line in the file (the header is line 1).
+    pub line: u32,
+    pub text: String,
+    pub reason: String,
+}
+
+pub struct ImportSummary {
+    /// Data rows in the file.
+    pub rows: u32,
+    /// Stretches added (in a preview: that would be added).
+    pub added: u32,
+    /// Rows that match a stretch that is already present.
+    pub duplicates: u32,
+    pub conflicts: Vec<ImportConflictView>,
+}
+
+fn import_summary(r: ImportReport) -> ImportSummary {
+    ImportSummary {
+        rows: r.rows as u32,
+        added: r.added as u32,
+        duplicates: r.duplicates as u32,
+        conflicts: r
+            .conflicts
+            .into_iter()
+            .map(|c| ImportConflictView { line: c.line as u32, text: c.text, reason: c.reason })
+            .collect(),
+    }
 }
 
 fn decimal_hours(minutes: i64) -> String {
@@ -241,6 +273,28 @@ pub fn delete_interval(in_id: i64, out_id: Option<i64>) -> Result<(), String> {
     with_store(|s| s.delete_interval(in_id, out_id))
 }
 
+/// All punched stretches as CSV text (`start,stop`), oldest first.
+pub fn export_times_csv() -> Result<String, String> {
+    with_store(|s| s.export_times_csv())
+}
+
+/// One CSV row per day with pause, target and statistics, for spreadsheets.
+pub fn export_days_csv(now_unix: i64, utc_offset_secs: i32) -> Result<String, String> {
+    let now = local_time(now_unix, utc_offset_secs)?;
+    with_store(|s| s.export_days_csv(now))
+}
+
+/// What importing this times CSV would do. Writes nothing.
+pub fn preview_times_csv(csv: String) -> Result<ImportSummary, String> {
+    with_store(|s| s.import_times_csv(&csv, false)).map(import_summary)
+}
+
+/// Merges a times CSV into the data: existing stretches are skipped, rows that
+/// overlap existing ones are reported, nothing present is changed or deleted.
+pub fn import_times_csv(csv: String) -> Result<ImportSummary, String> {
+    with_store(|s| s.import_times_csv(&csv, true)).map(import_summary)
+}
+
 /// The Monday-to-Sunday week containing `date`.
 pub fn get_week(date: String, now_unix: i64, utc_offset_secs: i32) -> Result<WeekView, String> {
     let date = parse_date(&date)?;
@@ -342,6 +396,19 @@ mod tests {
         assert_eq!(v.total.worked_text, "08h 00m");
         assert_eq!(v.total.diff_text, "-29h 00m");
         assert_eq!(v.total.decimal_hours_text, "8.00");
+    }
+
+    #[test]
+    fn import_summary_carries_the_conflicts() {
+        let store = Store::open_in_memory().unwrap();
+        let report = store
+            .import_times_csv("start,stop\nnonsense,\n2026-10-08T08:00:00+02:00,2026-10-08T09:00:00+02:00\n", false)
+            .unwrap();
+        let v = import_summary(report);
+        assert_eq!((v.rows, v.added, v.duplicates), (2, 1, 0));
+        assert_eq!(v.conflicts.len(), 1);
+        assert_eq!((v.conflicts[0].line, v.conflicts[0].text.as_str()), (2, "nonsense,"));
+        assert!(v.conflicts[0].reason.contains("invalid start"));
     }
 
     #[test]
