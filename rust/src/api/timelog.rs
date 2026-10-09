@@ -122,7 +122,7 @@ pub struct WeekView {
     pub total: WeekRowView,
 }
 
-/// A row of an imported file that could not be taken over.
+/// A problem with a row of an imported file.
 pub struct ImportConflictView {
     /// Line in the file (the header is line 1).
     pub line: u32,
@@ -133,18 +133,25 @@ pub struct ImportConflictView {
 pub struct ImportSummary {
     /// Data rows in the file.
     pub rows: u32,
+    /// Days that appear in the file and are replaced as a whole.
+    pub days_replaced: u32,
     /// Stretches added (in a preview: that would be added).
     pub added: u32,
-    /// Rows that match a stretch that is already present.
-    pub duplicates: u32,
+    /// Stretches in the file that the app already has.
+    pub unchanged: u32,
+    /// Existing stretches on replaced days that are not in the file.
+    pub removed: u32,
+    /// Problems with rows. If there are any, nothing is imported.
     pub conflicts: Vec<ImportConflictView>,
 }
 
 fn import_summary(r: ImportReport) -> ImportSummary {
     ImportSummary {
         rows: r.rows as u32,
+        days_replaced: r.days_replaced as u32,
         added: r.added as u32,
-        duplicates: r.duplicates as u32,
+        unchanged: r.unchanged as u32,
+        removed: r.removed as u32,
         conflicts: r
             .conflicts
             .into_iter()
@@ -335,19 +342,22 @@ pub fn preview_days_csv(csv: String) -> Result<DaysImportSummary, String> {
     with_store(|s| s.import_days_csv(&csv, false)).map(days_import_summary)
 }
 
-/// Sets pauses and targets of single days from a `date,pause,target` CSV.
-/// Empty cells keep the current value.
+/// Sets pauses and targets of single days from a `date,pause,target` CSV,
+/// replacing what is there. Empty cells keep the current value. If any row has
+/// a problem nothing is imported and the problems are returned in `conflicts`.
 pub fn import_days_csv(csv: String) -> Result<DaysImportSummary, String> {
     with_store(|s| s.import_days_csv(&csv, true)).map(days_import_summary)
 }
 
-/// What importing this times CSV would do. Writes nothing.
+/// What importing this times CSV would do. Writes nothing. If `conflicts` is
+/// not empty, importing is refused.
 pub fn preview_times_csv(csv: String) -> Result<ImportSummary, String> {
     with_store(|s| s.import_times_csv(&csv, false)).map(import_summary)
 }
 
-/// Merges a times CSV into the data: existing stretches are skipped, rows that
-/// overlap existing ones are reported, nothing present is changed or deleted.
+/// Replaces the times of every day that appears in the CSV with the times of
+/// the file; other days are untouched. If any row has a problem nothing is
+/// imported and the problems are returned in `conflicts`.
 pub fn import_times_csv(csv: String) -> Result<ImportSummary, String> {
     with_store(|s| s.import_times_csv(&csv, true)).map(import_summary)
 }
@@ -462,7 +472,7 @@ mod tests {
             .import_times_csv("start,stop\nnonsense,\n2026-10-08T08:00:00+02:00,2026-10-08T09:00:00+02:00\n", false)
             .unwrap();
         let v = import_summary(report);
-        assert_eq!((v.rows, v.added, v.duplicates), (2, 1, 0));
+        assert_eq!((v.rows, v.days_replaced, v.added, v.unchanged, v.removed), (2, 0, 0, 0, 0));
         assert_eq!(v.conflicts.len(), 1);
         assert_eq!((v.conflicts[0].line, v.conflicts[0].text.as_str()), (2, "nonsense,"));
         assert!(v.conflicts[0].reason.contains("invalid start"));

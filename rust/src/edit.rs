@@ -61,7 +61,7 @@ impl Store {
         })
     }
 
-    fn insert(&self, kind: PunchKind, at: Time) -> Result<()> {
+    pub(crate) fn insert(&self, kind: PunchKind, at: Time) -> Result<()> {
         self.conn.execute(
             "INSERT INTO punches (ts, ts_utc, kind) VALUES (?1, ?2, ?3)",
             params![at.to_rfc3339_opts(SecondsFormat::Secs, false), at.timestamp(), kind.as_str()],
@@ -106,7 +106,7 @@ impl Store {
 
     /// Punches, ordered like everywhere else (time, then id), must read
     /// in, out, in, out, ...; the last one may be an `in` (running).
-    fn check_sequence(&self) -> Result<()> {
+    pub(crate) fn check_sequence(&self) -> Result<()> {
         let punches = self.punches_before(i64::MAX)?;
         let alternates = punches.iter().enumerate().all(|(i, p)| {
             p.kind == if i % 2 == 0 { PunchKind::In } else { PunchKind::Out }

@@ -957,13 +957,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ImportSummary dco_decode_import_summary(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 4)
-      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
     return ImportSummary(
       rows: dco_decode_u_32(arr[0]),
-      added: dco_decode_u_32(arr[1]),
-      duplicates: dco_decode_u_32(arr[2]),
-      conflicts: dco_decode_list_import_conflict_view(arr[3]),
+      daysReplaced: dco_decode_u_32(arr[1]),
+      added: dco_decode_u_32(arr[2]),
+      unchanged: dco_decode_u_32(arr[3]),
+      removed: dco_decode_u_32(arr[4]),
+      conflicts: dco_decode_list_import_conflict_view(arr[5]),
     );
   }
 
@@ -1199,13 +1201,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ImportSummary sse_decode_import_summary(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_rows = sse_decode_u_32(deserializer);
+    var var_daysReplaced = sse_decode_u_32(deserializer);
     var var_added = sse_decode_u_32(deserializer);
-    var var_duplicates = sse_decode_u_32(deserializer);
+    var var_unchanged = sse_decode_u_32(deserializer);
+    var var_removed = sse_decode_u_32(deserializer);
     var var_conflicts = sse_decode_list_import_conflict_view(deserializer);
     return ImportSummary(
       rows: var_rows,
+      daysReplaced: var_daysReplaced,
       added: var_added,
-      duplicates: var_duplicates,
+      unchanged: var_unchanged,
+      removed: var_removed,
       conflicts: var_conflicts,
     );
   }
@@ -1470,8 +1476,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   void sse_encode_import_summary(ImportSummary self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_u_32(self.rows, serializer);
+    sse_encode_u_32(self.daysReplaced, serializer);
     sse_encode_u_32(self.added, serializer);
-    sse_encode_u_32(self.duplicates, serializer);
+    sse_encode_u_32(self.unchanged, serializer);
+    sse_encode_u_32(self.removed, serializer);
     sse_encode_list_import_conflict_view(self.conflicts, serializer);
   }
 

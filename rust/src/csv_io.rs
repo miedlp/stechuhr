@@ -8,17 +8,18 @@
 //! timestamps, exactly what an import reads) and `days` (one row per day with
 //! pause, target and the statistics, for spreadsheets).
 //!
-//! Import reads only `times`. It merges: stretches that are already present
-//! are skipped, stretches that would overlap existing ones are reported, and
-//! nothing existing is ever changed or deleted.
+//! Import reads `times` and a separate `date,pause,target` file. Both
+//! overwrite what the file covers and leave everything else alone, and both
+//! are all-or-nothing: if any row is malformed (or, for times, the result would
+//! overlap), nothing is imported and every offending row is reported.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use chrono::{DateTime, FixedOffset, NaiveDate};
 use rusqlite::OptionalExtension;
 
 use crate::aggregate;
-use crate::db::{Error, Result, Store};
+use crate::db::{Error, PunchKind, Result, Store};
 
 pub const TIMES_HEADER: [&str; 2] = ["start", "stop"];
 const DAYS_HEADER: [&str; 7] = [
@@ -201,6 +202,7 @@ pub struct DaysImportReport {
     pub unchanged: usize,
     /// Of `updated`: days that replace a pause or a manually set target.
     pub replaced: usize,
+    /// Problems with rows. If there are any, nothing is imported.
     pub conflicts: Vec<ImportConflict>,
 }
 
@@ -217,10 +219,15 @@ pub struct ImportConflict {
 pub struct ImportReport {
     /// Data rows in the file.
     pub rows: usize,
-    /// Stretches that were (or, in a dry run, would be) added.
+    /// Days that appear in the file and are replaced as a whole.
+    pub days_replaced: usize,
+    /// Stretches that are (or, in a dry run, would be) added.
     pub added: usize,
-    /// Rows that match a stretch that is already present.
-    pub duplicates: usize,
+    /// Stretches in the file that the app already has.
+    pub unchanged: usize,
+    /// Existing stretches on replaced days that are not in the file.
+    pub removed: usize,
+    /// Problems with rows. If there are any, nothing is imported.
     pub conflicts: Vec<ImportConflict>,
 }
 
@@ -231,10 +238,53 @@ fn parse_time(s: &str) -> std::result::Result<DateTime<FixedOffset>, String> {
         .map_err(|_| format!("'{s}' is not a timestamp like 2026-10-08T08:00:00+02:00"))
 }
 
+type Time = DateTime<FixedOffset>;
+
+/// A stretch as read from the file.
+struct FileRow {
+    line: usize,
+    text: String,
+    start: Time,
+    stop: Option<Time>,
+}
+
+fn key(start: Time, stop: Option<Time>) -> (i64, Option<i64>) {
+    (start.timestamp(), stop.map(|s| s.timestamp()))
+}
+
+/// Where a stretch in the final data comes from, for reporting overlaps.
+#[derive(Clone)]
+enum Origin {
+    File { line: usize, text: String },
+    Existing,
+}
+
+struct Span {
+    start: Time,
+    stop: Option<Time>,
+    origin: Origin,
+}
+
+impl Span {
+    fn end_utc(&self) -> i64 {
+        self.stop.map_or(i64::MAX, |s| s.timestamp())
+    }
+
+    fn describe(&self) -> String {
+        let stop = self.stop.map_or("running".to_string(), |s| s.to_rfc3339());
+        format!("{} - {}", self.start.to_rfc3339(), stop)
+    }
+}
+
 impl Store {
-    /// Merges the stretches of a `times` CSV into the database. With
-    /// `commit == false` nothing is written (dry run for a preview); the
-    /// report is the same as for the real import.
+    /// Replaces the stretches of every day that appears in a `times` CSV with
+    /// the stretches of the file (a stretch belongs to the day it starts on).
+    /// Other days are untouched.
+    ///
+    /// All or nothing: if a row is malformed, or the result would overlap, the
+    /// report lists the problems and nothing is written. With
+    /// `commit == false` nothing is written either (dry run for a preview);
+    /// the report is the same as for the real import.
     pub fn import_times_csv(&self, text: &str, commit: bool) -> Result<ImportReport> {
         let mut reader = open(text);
         let header = read_header(&mut reader)?;
@@ -244,25 +294,10 @@ impl Store {
             ));
         }
 
-        let mut known: HashSet<(i64, Option<i64>)> =
-            aggregate::intervals(&self.punches_before(i64::MAX)?)
-                .iter()
-                .map(|i| (i.start.timestamp(), i.end.map(|e| e.timestamp())))
-                .collect();
-
-        self.conn.execute_batch("BEGIN")?;
-        let result = self.import_rows(&mut reader, &mut known);
-        let finish = if commit && result.is_ok() { "COMMIT" } else { "ROLLBACK" };
-        self.conn.execute_batch(finish)?;
-        result
-    }
-
-    fn import_rows(
-        &self,
-        reader: &mut csv::Reader<&[u8]>,
-        known: &mut HashSet<(i64, Option<i64>)>,
-    ) -> Result<ImportReport> {
+        // 1. Read every row; collect all malformed ones.
         let mut report = ImportReport::default();
+        let mut rows: Vec<FileRow> = Vec::new();
+        let mut seen: HashMap<(i64, Option<i64>), usize> = HashMap::new();
         for record in reader.records() {
             report.rows += 1;
             let record = record.map_err(|e| Error::InvalidCsv(e.to_string()))?;
@@ -295,32 +330,119 @@ impl Store {
                 conflict("stop is before start".to_string());
                 continue;
             }
-
-            let key = (start.timestamp(), stop.map(|s| s.timestamp()));
-            if known.contains(&key) {
-                report.duplicates += 1;
+            if let Some(first) = seen.insert(key(start, stop), line) {
+                conflict(format!("the same stretch as in line {first}"));
                 continue;
             }
-            match self.add_interval(start, stop) {
-                Ok(()) => {
-                    known.insert(key);
-                    report.added += 1;
-                }
-                Err(Error::InvalidSequence) => conflict(
-                    "overlaps another stretch, or a stretch is still running".to_string(),
-                ),
-                Err(e) => return Err(e),
+            rows.push(FileRow { line, text, start, stop });
+        }
+        if !report.conflicts.is_empty() {
+            return Ok(report);
+        }
+
+        // 2. Which existing stretches stay, and which are replaced.
+        let existing = aggregate::intervals(&self.punches_before(i64::MAX)?);
+        let days: HashSet<NaiveDate> = rows.iter().map(|r| r.start.date_naive()).collect();
+        report.days_replaced = days.len();
+        let line_of: HashMap<(i64, Option<i64>), &FileRow> =
+            rows.iter().map(|r| (key(r.start, r.stop), r)).collect();
+
+        let mut spans: Vec<Span> = Vec::new();
+        let mut kept: HashSet<(i64, Option<i64>)> = HashSet::new();
+        for iv in &existing {
+            let k = key(iv.start, iv.end);
+            if !days.contains(&iv.start.date_naive()) {
+                spans.push(Span { start: iv.start, stop: iv.end, origin: Origin::Existing });
+            } else if let Some(row) = line_of.get(&k) {
+                kept.insert(k);
+                report.unchanged += 1;
+                spans.push(Span {
+                    start: iv.start,
+                    stop: iv.end,
+                    origin: Origin::File { line: row.line, text: row.text.clone() },
+                });
+            } else {
+                report.removed += 1;
             }
+        }
+        for row in rows.iter().filter(|r| !kept.contains(&key(r.start, r.stop))) {
+            report.added += 1;
+            spans.push(Span {
+                start: row.start,
+                stop: row.stop,
+                origin: Origin::File { line: row.line, text: row.text.clone() },
+            });
+        }
+
+        // 3. The result must not overlap; blame the rows of the file.
+        spans.sort_by_key(|s| (s.start.timestamp(), s.end_utc()));
+        let mut reach: Option<&Span> = None; // the span reaching furthest so far
+        for span in &spans {
+            if let Some(prev) = reach.filter(|p| span.start.timestamp() < p.end_utc()) {
+                let (line, text, reason) = match (&span.origin, &prev.origin) {
+                    (Origin::File { line, text }, Origin::File { line: other, .. }) => {
+                        (*line, text.clone(), format!("overlaps the stretch in line {other}"))
+                    }
+                    (Origin::File { line, text }, Origin::Existing) => (
+                        *line,
+                        text.clone(),
+                        format!(
+                            "overlaps the existing stretch {}, which is on a day that is not in the file",
+                            prev.describe()
+                        ),
+                    ),
+                    (Origin::Existing, Origin::File { line, text }) => (
+                        *line,
+                        text.clone(),
+                        format!(
+                            "overlaps the existing stretch {}, which is on a day that is not in the file",
+                            span.describe()
+                        ),
+                    ),
+                    (Origin::Existing, Origin::Existing) => continue,
+                };
+                report.conflicts.push(ImportConflict { line, text, reason });
+            }
+            if reach.is_none_or(|p| span.end_utc() > p.end_utc()) {
+                reach = Some(span);
+            }
+        }
+        if !report.conflicts.is_empty() {
+            report.conflicts.sort_by_key(|c| c.line);
+            report.conflicts.dedup();
+            return Ok(report);
+        }
+
+        // 4. Write: rebuild the punches in time order, so that the ids follow
+        // the order of the stretches (touching stretches then sort correctly).
+        if commit && (report.added > 0 || report.removed > 0) {
+            self.conn.execute_batch("BEGIN")?;
+            let written = (|| -> Result<()> {
+                self.conn.execute_batch("DELETE FROM punches")?;
+                for span in &spans {
+                    self.insert(PunchKind::In, span.start)?;
+                    if let Some(stop) = span.stop {
+                        self.insert(PunchKind::Out, stop)?;
+                    }
+                }
+                self.check_sequence()
+            })();
+            self.conn.execute_batch(if written.is_ok() { "COMMIT" } else { "ROLLBACK" })?;
+            written?;
         }
         Ok(report)
     }
 }
 
 impl Store {
-    /// Sets pauses and targets of single days from a `date,pause,target` CSV.
-    /// Empty cells leave the value alone. A target equal to the day's schedule
-    /// removes a manual target instead of creating a redundant one. With
-    /// `commit == false` nothing is written (dry run for a preview).
+    /// Sets pauses and targets of single days from a `date,pause,target` CSV,
+    /// replacing what is there. Empty cells leave the value alone. A target
+    /// equal to the day's schedule removes a manual target instead of creating
+    /// a redundant one.
+    ///
+    /// All or nothing: if a row is malformed the report lists the problems and
+    /// nothing is written. With `commit == false` nothing is written either
+    /// (dry run for a preview); the report is the same as for the real import.
     pub fn import_days_csv(&self, text: &str, commit: bool) -> Result<DaysImportReport> {
         let mut reader = open(text);
         let header = read_header(&mut reader)?;
@@ -332,7 +454,9 @@ impl Store {
 
         self.conn.execute_batch("BEGIN")?;
         let result = self.import_day_rows(&mut reader);
-        let finish = if commit && result.is_ok() { "COMMIT" } else { "ROLLBACK" };
+        // Any malformed row means nothing is imported.
+        let clean = result.as_ref().is_ok_and(|r| r.conflicts.is_empty());
+        let finish = if commit && clean { "COMMIT" } else { "ROLLBACK" };
         self.conn.execute_batch(finish)?;
         result
     }
@@ -499,7 +623,7 @@ mod tests {
         assert_eq!(lines(&csv)[1], "2026-10-09,Fri,00:00,07:24,02:30,2.50,-04:54");
     }
 
-    // ---- import -------------------------------------------------------
+    // ---- times import -----------------------------------------------------
 
     fn store_with(stretches: &[(&str, &str)]) -> Store {
         let store = Store::open_in_memory().unwrap();
@@ -509,8 +633,23 @@ mod tests {
         store
     }
 
+    fn file(rows: &[(&str, &str)]) -> String {
+        let mut csv = String::from("start,stop\n");
+        for (a, b) in rows {
+            csv.push_str(&format!("{a},{b}\n"));
+        }
+        csv
+    }
+
+    /// The stored stretches, as the exported rows without the header.
+    fn rows_of(store: &Store) -> Vec<String> {
+        store.export_times_csv().unwrap().lines().skip(1).map(String::from).collect()
+    }
+
     const A: (&str, &str) = ("2026-10-08T08:00:00+02:00", "2026-10-08T12:00:00+02:00");
     const B: (&str, &str) = ("2026-10-08T13:00:00+02:00", "2026-10-08T17:00:00+02:00");
+    const C: (&str, &str) = ("2026-10-08T18:00:00+02:00", "2026-10-08T19:00:00+02:00");
+    const NEXT_DAY: (&str, &str) = ("2026-10-09T09:00:00+02:00", "2026-10-09T10:00:00+02:00");
 
     #[test]
     fn export_then_import_round_trips() {
@@ -520,100 +659,197 @@ mod tests {
 
         let target = Store::open_in_memory().unwrap();
         let report = target.import_times_csv(&csv, true).unwrap();
-        assert_eq!((report.rows, report.added, report.duplicates), (4, 4, 0));
+        assert_eq!((report.rows, report.days_replaced, report.added, report.unchanged, report.removed), (4, 2, 4, 0, 0));
         assert!(report.conflicts.is_empty());
         assert_eq!(target.export_times_csv().unwrap(), csv);
         assert!(target.is_punched_in().unwrap());
     }
 
     #[test]
-    fn importing_twice_skips_duplicates() {
+    fn importing_the_same_file_again_changes_nothing() {
         let store = store_with(&[A, B]);
         let csv = store.export_times_csv().unwrap();
         let report = store.import_times_csv(&csv, true).unwrap();
-        assert_eq!((report.added, report.duplicates), (0, 2));
+        assert_eq!((report.added, report.unchanged, report.removed), (0, 2, 0));
         assert_eq!(store.export_times_csv().unwrap(), csv);
     }
 
     #[test]
-    fn same_instant_in_another_offset_is_a_duplicate() {
-        let store = store_with(&[A]);
-        let csv = "start,stop\n2026-10-08T06:00:00Z,2026-10-08T10:00:00Z\n";
-        let report = store.import_times_csv(csv, true).unwrap();
-        assert_eq!((report.added, report.duplicates), (0, 1));
+    fn a_day_in_the_file_is_replaced_as_a_whole() {
+        let store = store_with(&[A, B, C, NEXT_DAY]);
+        // The file corrects the first stretch, keeps B and leaves C out.
+        let csv = file(&[("2026-10-08T08:00:00+02:00", "2026-10-08T12:30:00+02:00"), B]);
+        let report = store.import_times_csv(&csv, true).unwrap();
+        assert_eq!((report.rows, report.days_replaced), (2, 1));
+        assert_eq!((report.added, report.unchanged, report.removed), (1, 1, 2));
+        assert_eq!(
+            rows_of(&store),
+            [
+                "2026-10-08T08:00:00+02:00,2026-10-08T12:30:00+02:00",
+                "2026-10-08T13:00:00+02:00,2026-10-08T17:00:00+02:00",
+                "2026-10-09T09:00:00+02:00,2026-10-09T10:00:00+02:00", // other day untouched
+            ]
+        );
     }
 
     #[test]
-    fn overlapping_rows_are_reported_and_the_rest_is_imported() {
-        let store = store_with(&[A]);
-        let csv = "start,stop\n\
-            2026-10-08T11:00:00+02:00,2026-10-08T13:00:00+02:00\n\
-            2026-10-08T13:00:00+02:00,2026-10-08T17:00:00+02:00\n\
-            2026-10-08T16:00:00+02:00,2026-10-08T18:00:00+02:00\n";
-        let report = store.import_times_csv(csv, true).unwrap();
-        assert_eq!((report.rows, report.added, report.duplicates), (3, 1, 0));
-        assert_eq!(report.conflicts.len(), 2);
-        assert_eq!(report.conflicts[0].line, 2);
-        assert_eq!(report.conflicts[0].text, "2026-10-08T11:00:00+02:00,2026-10-08T13:00:00+02:00");
-        assert!(report.conflicts[0].reason.contains("overlaps"));
-        assert_eq!(report.conflicts[1].line, 4, "overlaps the row imported just before");
-        // Existing data untouched, only the good row added.
-        assert_eq!(store.export_times_csv().unwrap().lines().count(), 3);
+    fn days_not_in_the_file_are_left_alone() {
+        let store = store_with(&[A, B]);
+        let report = store.import_times_csv(&file(&[NEXT_DAY]), true).unwrap();
+        assert_eq!((report.added, report.removed, report.days_replaced), (1, 0, 1));
+        assert_eq!(rows_of(&store).len(), 3);
     }
 
     #[test]
-    fn touching_stretches_are_fine() {
+    fn a_stretch_belongs_to_the_day_it_starts_on() {
+        // Night shift 23:00 -> 02:00 starts on the 8th.
+        let night = ("2026-10-08T23:00:00+02:00", "2026-10-09T02:00:00+02:00");
+        let store = store_with(&[night]);
+        // A file for the 9th does not touch it...
+        store.import_times_csv(&file(&[NEXT_DAY]), true).unwrap();
+        assert_eq!(rows_of(&store).len(), 2);
+        // ...but a file with a stretch on the 8th replaces it.
+        let r = store.import_times_csv(&file(&[A]), true).unwrap();
+        assert_eq!(r.removed, 1);
+        assert_eq!(rows_of(&store), [format!("{},{}", A.0, A.1), format!("{},{}", NEXT_DAY.0, NEXT_DAY.1)]);
+    }
+
+    #[test]
+    fn the_day_of_a_stretch_is_its_own_local_date() {
+        // 23:30 in UTC-4 on the 8th is already the 9th in UTC+2.
+        let store = store_with(&[("2026-10-08T23:30:00-04:00", "2026-10-09T00:30:00-04:00")]);
+        let r = store.import_times_csv(&file(&[A]), true).unwrap();
+        assert_eq!((r.added, r.removed), (1, 1), "same local date 2026-10-08");
+    }
+
+    #[test]
+    fn same_instant_in_another_offset_counts_as_unchanged() {
         let store = store_with(&[A]);
-        let csv = "start,stop\n2026-10-08T12:00:00+02:00,2026-10-08T13:00:00+02:00\n";
-        assert_eq!(store.import_times_csv(csv, true).unwrap().added, 1);
+        let csv = file(&[("2026-10-08T06:00:00Z", "2026-10-08T10:00:00Z")]);
+        let r = store.import_times_csv(&csv, true).unwrap();
+        assert_eq!((r.added, r.unchanged, r.removed), (0, 1, 0));
     }
 
     #[test]
     fn rows_may_come_in_any_order() {
         let store = Store::open_in_memory().unwrap();
-        let csv = format!("start,stop\n{},{}\n{},{}\n", B.0, B.1, A.0, A.1);
-        assert_eq!(store.import_times_csv(&csv, true).unwrap().added, 2);
-        assert_eq!(store.export_times_csv().unwrap().lines().nth(1).unwrap(), format!("{},{}", A.0, A.1));
+        assert_eq!(store.import_times_csv(&file(&[B, A]), true).unwrap().added, 2);
+        assert_eq!(rows_of(&store)[0], format!("{},{}", A.0, A.1));
     }
 
     #[test]
-    fn bad_rows_are_reported_with_their_line() {
-        let store = Store::open_in_memory().unwrap();
+    fn a_malformed_row_aborts_everything_and_all_are_listed() {
+        let store = store_with(&[A]);
+        let before = store.export_times_csv().unwrap();
         let csv = "start,stop\n\
             08.10.2026 08:00,2026-10-08T12:00:00+02:00\n\
+            2026-10-09T09:00:00+02:00,2026-10-09T10:00:00+02:00\n\
             2026-10-08T13:00:00+02:00,tomorrow\n\
             2026-10-08T17:00:00+02:00,2026-10-08T16:00:00+02:00\n\
-            2026-10-08T08:00:00+02:00,2026-10-08T12:00:00+02:00\n";
-        let report = store.import_times_csv(csv, true).unwrap();
-        assert_eq!((report.rows, report.added), (4, 1));
-        let lines: Vec<_> = report.conflicts.iter().map(|c| c.line).collect();
-        assert_eq!(lines, [2, 3, 4]);
-        assert!(report.conflicts[0].reason.contains("invalid start"));
-        assert!(report.conflicts[1].reason.contains("invalid stop"));
-        assert_eq!(report.conflicts[2].reason, "stop is before start");
+            2026-10-09T09:00:00+02:00,2026-10-09T10:00:00+02:00\n";
+        for commit in [false, true] {
+            let r = store.import_times_csv(csv, commit).unwrap();
+            let lines: Vec<_> = r.conflicts.iter().map(|c| c.line).collect();
+            assert_eq!(lines, [2, 4, 5, 6]);
+            assert!(r.conflicts[0].reason.contains("invalid start"));
+            assert_eq!(r.conflicts[0].text, "08.10.2026 08:00,2026-10-08T12:00:00+02:00");
+            assert!(r.conflicts[1].reason.contains("invalid stop"));
+            assert_eq!(r.conflicts[2].reason, "stop is before start");
+            assert_eq!(r.conflicts[3].reason, "the same stretch as in line 3");
+            assert_eq!(store.export_times_csv().unwrap(), before, "valid rows are not imported either");
+        }
+    }
+
+    #[test]
+    fn overlap_inside_the_file_names_the_other_line() {
+        let store = Store::open_in_memory().unwrap();
+        let csv = file(&[A, ("2026-10-08T11:00:00+02:00", "2026-10-08T13:00:00+02:00")]);
+        let r = store.import_times_csv(&csv, true).unwrap();
+        assert_eq!(r.conflicts.len(), 1);
+        assert_eq!(r.conflicts[0].line, 3);
+        assert_eq!(r.conflicts[0].reason, "overlaps the stretch in line 2");
+        assert!(rows_of(&store).is_empty());
+    }
+
+    #[test]
+    fn overlap_with_a_day_outside_the_file_is_reported() {
+        // The existing night shift starts on the 8th, the file only covers the 9th.
+        let night = ("2026-10-08T23:00:00+02:00", "2026-10-09T02:00:00+02:00");
+        let store = store_with(&[night]);
+        let before = store.export_times_csv().unwrap();
+        let csv = file(&[("2026-10-09T01:00:00+02:00", "2026-10-09T03:00:00+02:00")]);
+        let r = store.import_times_csv(&csv, true).unwrap();
+        assert_eq!(r.conflicts.len(), 1);
+        assert_eq!(r.conflicts[0].line, 2);
+        assert!(r.conflicts[0].reason.contains("not in the file"), "{}", r.conflicts[0].reason);
+        assert!(r.conflicts[0].reason.contains("2026-10-08T23:00:00+02:00"));
+        assert_eq!(store.export_times_csv().unwrap(), before);
+    }
+
+    #[test]
+    fn overlaps_between_several_rows_are_all_reported() {
+        let store = Store::open_in_memory().unwrap();
+        let csv = file(&[("2026-10-08T08:00:00+02:00", "2026-10-08T18:00:00+02:00"), A, B]);
+        let r = store.import_times_csv(&csv, true).unwrap();
+        // Line 2 overlaps line 3, and line 4 overlaps line 2: both overlaps
+        // are reported, each on one of the rows involved.
+        let lines: Vec<_> = r.conflicts.iter().map(|c| c.line).collect();
+        assert_eq!(lines, [2, 4]);
+        assert_eq!(r.conflicts[0].reason, "overlaps the stretch in line 3");
+        assert_eq!(r.conflicts[1].reason, "overlaps the stretch in line 2");
+        assert!(rows_of(&store).is_empty());
+    }
+
+    #[test]
+    fn touching_stretches_are_fine_even_next_to_existing_ones() {
+        // Existing stretch starts exactly when the imported one ends: the ids of
+        // the existing punches are lower, so this needs the rebuild in time order.
+        let store = store_with(&[("2026-10-09T12:00:00+02:00", "2026-10-09T13:00:00+02:00")]);
+        let csv = file(&[("2026-10-08T11:00:00+02:00", "2026-10-08T12:00:00+02:00")]);
+        // Different days, so the file's stretch is simply added next to it.
+        let r = store.import_times_csv(&csv, true).unwrap();
+        assert!(r.conflicts.is_empty());
+        let same_day = file(&[("2026-10-09T11:00:00+02:00", "2026-10-09T12:00:00+02:00"), ("2026-10-09T12:00:00+02:00", "2026-10-09T13:00:00+02:00")]);
+        let r = store.import_times_csv(&same_day, true).unwrap();
+        assert!(r.conflicts.is_empty(), "{:?}", r.conflicts);
+        assert_eq!(rows_of(&store).len(), 3);
+        assert!(!store.is_punched_in().unwrap());
+        // The sequence is valid: day reports work and add up.
+        let d = store.get_day("2026-10-09".parse().unwrap(), at("2026-10-10T12:00:00+02:00")).unwrap();
+        assert_eq!(d.summary.worked_min, 120);
     }
 
     #[test]
     fn running_stretch_only_at_the_end() {
         let store = store_with(&[A]);
-        let ok = "start,stop\n2026-10-08T13:00:00+02:00,\n";
+        let ok = "start,stop\n2026-10-09T13:00:00+02:00,\n";
         assert_eq!(store.import_times_csv(ok, true).unwrap().added, 1);
         assert!(store.is_punched_in().unwrap());
-        // Importing the same running row again is a duplicate, an earlier one conflicts.
-        assert_eq!(store.import_times_csv(ok, true).unwrap().duplicates, 1);
-        let bad = "start,stop\n2026-10-08T09:00:00+02:00,\n";
-        assert_eq!(store.import_times_csv(bad, true).unwrap().conflicts.len(), 1);
+        // The same again is unchanged; one before the end is an overlap.
+        assert_eq!(store.import_times_csv(ok, true).unwrap().unchanged, 1);
+        let bad = "start,stop\n2026-10-08T14:00:00+02:00,\n";
+        let r = store.import_times_csv(bad, true).unwrap();
+        assert_eq!(r.conflicts.len(), 1);
+        assert!(r.conflicts[0].reason.contains("overlaps"));
+    }
+
+    #[test]
+    fn a_running_stretch_on_a_replaced_day_is_removed_and_counted() {
+        let store = Store::open_in_memory().unwrap();
+        store.punch(PunchKind::In, at("2026-10-08T08:00:00+02:00")).unwrap();
+        let r = store.import_times_csv(&file(&[B]), true).unwrap();
+        assert_eq!((r.added, r.removed), (1, 1));
+        assert!(!store.is_punched_in().unwrap());
     }
 
     #[test]
     fn dry_run_reports_the_same_but_writes_nothing() {
-        let store = store_with(&[A]);
-        let csv = format!("start,stop\n{},{}\n{},{}\n2026-10-08T11:00:00+02:00,2026-10-08T14:00:00+02:00\n", A.0, A.1, B.0, B.1);
+        let store = store_with(&[A, B, C]);
         let before = store.export_times_csv().unwrap();
-
+        let csv = file(&[("2026-10-08T08:00:00+02:00", "2026-10-08T12:30:00+02:00"), NEXT_DAY]);
         let preview = store.import_times_csv(&csv, false).unwrap();
         assert_eq!(store.export_times_csv().unwrap(), before);
-        assert_eq!((preview.added, preview.duplicates, preview.conflicts.len()), (1, 1, 1));
+        assert_eq!((preview.added, preview.unchanged, preview.removed, preview.days_replaced), (2, 0, 3, 2));
 
         let real = store.import_times_csv(&csv, true).unwrap();
         assert_eq!(real, preview);
@@ -641,10 +877,12 @@ mod tests {
     }
 
     #[test]
-    fn header_only_file_imports_nothing() {
-        let store = Store::open_in_memory().unwrap();
+    fn header_only_file_changes_nothing() {
+        let store = store_with(&[A]);
+        let before = store.export_times_csv().unwrap();
         let report = store.import_times_csv("start,stop\n", true).unwrap();
         assert_eq!(report, ImportReport::default());
+        assert_eq!(store.export_times_csv().unwrap(), before);
     }
 
     // ---- pauses and targets import ---------------------------------------
@@ -732,7 +970,7 @@ mod tests {
     }
 
     #[test]
-    fn bad_day_rows_are_reported_and_the_rest_is_imported() {
+    fn a_bad_day_row_aborts_everything_and_all_are_listed() {
         let store = Store::open_in_memory().unwrap();
         let csv = "date,pause,target\n\
             08.10.2026,00:30,\n\
@@ -741,23 +979,24 @@ mod tests {
             2026-10-08,,\n\
             2026-10-09,00:20,\n\
             2026-10-09,00:40,\n";
-        let r = store.import_days_csv(csv, true).unwrap();
-        assert_eq!((r.rows, r.updated), (6, 1));
-        let lines: Vec<_> = r.conflicts.iter().map(|c| c.line).collect();
-        assert_eq!(lines, [2, 3, 4, 5, 7]);
-        assert!(r.conflicts[0].reason.contains("not a date"));
-        assert!(r.conflicts[1].reason.contains("invalid pause"));
-        assert!(r.conflicts[2].reason.contains("invalid target"));
-        assert!(r.conflicts[3].reason.contains("neither"));
-        assert!(r.conflicts[4].reason.contains("already appears in line 6"));
-        assert_eq!(settings(&store, "2026-10-09").0, 20, "the first of two rows wins");
+        for commit in [false, true] {
+            let r = store.import_days_csv(csv, commit).unwrap();
+            let lines: Vec<_> = r.conflicts.iter().map(|c| c.line).collect();
+            assert_eq!(lines, [2, 3, 4, 5, 7]);
+            assert!(r.conflicts[0].reason.contains("not a date"));
+            assert!(r.conflicts[1].reason.contains("invalid pause"));
+            assert!(r.conflicts[2].reason.contains("invalid target"));
+            assert!(r.conflicts[3].reason.contains("neither"));
+            assert!(r.conflicts[4].reason.contains("already appears in line 6"));
+            assert_eq!(settings(&store, "2026-10-09"), (0, 444, false), "valid rows are not imported either");
+        }
     }
 
     #[test]
     fn days_dry_run_reports_the_same_but_writes_nothing() {
         let store = Store::open_in_memory().unwrap();
         store.set_pause(day("2026-10-05"), 30).unwrap();
-        let csv = "date,pause,target\n2026-10-05,00:45,\n2026-10-06,,05:00\nbad,,\n";
+        let csv = "date,pause,target\n2026-10-05,00:45,\n2026-10-06,,05:00\n";
         let preview = store.import_days_csv(csv, false).unwrap();
         assert_eq!(settings(&store, "2026-10-05"), (30, 444, false));
         assert_eq!(settings(&store, "2026-10-06"), (0, 444, false));

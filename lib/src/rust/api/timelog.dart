@@ -97,17 +97,20 @@ Future<CsvFileKind> detectCsvKind({required String csv}) =>
 Future<DaysImportSummary> previewDaysCsv({required String csv}) =>
     RustLib.instance.api.crateApiTimelogPreviewDaysCsv(csv: csv);
 
-/// Sets pauses and targets of single days from a `date,pause,target` CSV.
-/// Empty cells keep the current value.
+/// Sets pauses and targets of single days from a `date,pause,target` CSV,
+/// replacing what is there. Empty cells keep the current value. If any row has
+/// a problem nothing is imported and the problems are returned in `conflicts`.
 Future<DaysImportSummary> importDaysCsv({required String csv}) =>
     RustLib.instance.api.crateApiTimelogImportDaysCsv(csv: csv);
 
-/// What importing this times CSV would do. Writes nothing.
+/// What importing this times CSV would do. Writes nothing. If `conflicts` is
+/// not empty, importing is refused.
 Future<ImportSummary> previewTimesCsv({required String csv}) =>
     RustLib.instance.api.crateApiTimelogPreviewTimesCsv(csv: csv);
 
-/// Merges a times CSV into the data: existing stretches are skipped, rows that
-/// overlap existing ones are reported, nothing present is changed or deleted.
+/// Replaces the times of every day that appears in the CSV with the times of
+/// the file; other days are untouched. If any row has a problem nothing is
+/// imported and the problems are returned in `conflicts`.
 Future<ImportSummary> importTimesCsv({required String csv}) =>
     RustLib.instance.api.crateApiTimelogImportTimesCsv(csv: csv);
 
@@ -261,7 +264,7 @@ class DaysImportSummary {
           conflicts == other.conflicts;
 }
 
-/// A row of an imported file that could not be taken over.
+/// A problem with a row of an imported file.
 class ImportConflictView {
   /// Line in the file (the header is line 1).
   final int line;
@@ -291,23 +294,38 @@ class ImportSummary {
   /// Data rows in the file.
   final int rows;
 
+  /// Days that appear in the file and are replaced as a whole.
+  final int daysReplaced;
+
   /// Stretches added (in a preview: that would be added).
   final int added;
 
-  /// Rows that match a stretch that is already present.
-  final int duplicates;
+  /// Stretches in the file that the app already has.
+  final int unchanged;
+
+  /// Existing stretches on replaced days that are not in the file.
+  final int removed;
+
+  /// Problems with rows. If there are any, nothing is imported.
   final List<ImportConflictView> conflicts;
 
   const ImportSummary({
     required this.rows,
+    required this.daysReplaced,
     required this.added,
-    required this.duplicates,
+    required this.unchanged,
+    required this.removed,
     required this.conflicts,
   });
 
   @override
   int get hashCode =>
-      rows.hashCode ^ added.hashCode ^ duplicates.hashCode ^ conflicts.hashCode;
+      rows.hashCode ^
+      daysReplaced.hashCode ^
+      added.hashCode ^
+      unchanged.hashCode ^
+      removed.hashCode ^
+      conflicts.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -315,8 +333,10 @@ class ImportSummary {
       other is ImportSummary &&
           runtimeType == other.runtimeType &&
           rows == other.rows &&
+          daysReplaced == other.daysReplaced &&
           added == other.added &&
-          duplicates == other.duplicates &&
+          unchanged == other.unchanged &&
+          removed == other.removed &&
           conflicts == other.conflicts;
 }
 

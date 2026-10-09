@@ -883,14 +883,18 @@ impl SseDecode for crate::api::timelog::ImportSummary {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_rows = <u32>::sse_decode(deserializer);
+        let mut var_daysReplaced = <u32>::sse_decode(deserializer);
         let mut var_added = <u32>::sse_decode(deserializer);
-        let mut var_duplicates = <u32>::sse_decode(deserializer);
+        let mut var_unchanged = <u32>::sse_decode(deserializer);
+        let mut var_removed = <u32>::sse_decode(deserializer);
         let mut var_conflicts =
             <Vec<crate::api::timelog::ImportConflictView>>::sse_decode(deserializer);
         return crate::api::timelog::ImportSummary {
             rows: var_rows,
+            days_replaced: var_daysReplaced,
             added: var_added,
-            duplicates: var_duplicates,
+            unchanged: var_unchanged,
+            removed: var_removed,
             conflicts: var_conflicts,
         };
     }
@@ -1222,8 +1226,10 @@ impl flutter_rust_bridge::IntoDart for crate::api::timelog::ImportSummary {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
             self.rows.into_into_dart().into_dart(),
+            self.days_replaced.into_into_dart().into_dart(),
             self.added.into_into_dart().into_dart(),
-            self.duplicates.into_into_dart().into_dart(),
+            self.unchanged.into_into_dart().into_dart(),
+            self.removed.into_into_dart().into_dart(),
             self.conflicts.into_into_dart().into_dart(),
         ]
         .into_dart()
@@ -1405,8 +1411,10 @@ impl SseEncode for crate::api::timelog::ImportSummary {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <u32>::sse_encode(self.rows, serializer);
+        <u32>::sse_encode(self.days_replaced, serializer);
         <u32>::sse_encode(self.added, serializer);
-        <u32>::sse_encode(self.duplicates, serializer);
+        <u32>::sse_encode(self.unchanged, serializer);
+        <u32>::sse_encode(self.removed, serializer);
         <Vec<crate::api::timelog::ImportConflictView>>::sse_encode(self.conflicts, serializer);
     }
 }
