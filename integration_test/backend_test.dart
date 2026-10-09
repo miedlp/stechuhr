@@ -229,9 +229,49 @@ void main() {
     expect((await dayAt('2025-05-05', now)).workedText, '01h 00m');
     expect((await dayAt('2025-04-07', now)).workedText, '08h 30m', reason: 'untouched');
 
-    // A days file is not a times file.
-    await expectLater(previewTimesCsv(csv: days),
-        throwsA(predicate((e) => e.toString().contains('header'))));
+    // The exported days file is for spreadsheets and is refused with a hint.
+    expect(await detectCsvKind(csv: times), CsvFileKind.times);
+    await expectLater(detectCsvKind(csv: days),
+        throwsA(predicate((e) => e.toString().contains('exported days file'))));
+    await expectLater(previewTimesCsv(csv: days), throwsA(anything));
+    await expectLater(detectCsvKind(csv: 'a,b\n1,2\n'),
+        throwsA(predicate((e) => e.toString().contains('date,pause,target'))));
+
+    // Pauses and targets in bulk. Since 14 March the schedule is 08:00 Mon-Fri.
+    const bulk = 'date,pause,target\n'
+        '2025-06-02,00:30,06:00\n'
+        '2025-06-03,00:45,\n'
+        '2025-06-04,,08:00\n' // equals the schedule: nothing to set
+        'oops,00:10,\n';
+    expect(await detectCsvKind(csv: bulk), CsvFileKind.days);
+    final p = await previewDaysCsv(csv: bulk);
+    expect((p.rows, p.updated, p.unchanged, p.replaced), (4, 2, 1, 0));
+    expect(p.conflicts.single.line, 5);
+    expect((await dayAt('2025-06-02', now)).pauseText, '00h 00m',
+        reason: 'preview writes nothing');
+
+    await importDaysCsv(csv: bulk);
+    var mon = await dayAt('2025-06-02', now);
+    expect((mon.pauseText, mon.targetText, mon.targetIsOverride),
+        ('00h 30m', '06h 00m', true));
+    var tue = await dayAt('2025-06-03', now);
+    expect((tue.pauseText, tue.targetText, tue.targetIsOverride),
+        ('00h 45m', '08h 00m', false));
+    expect((await dayAt('2025-06-04', now)).targetIsOverride, isFalse);
+
+    // Importing again replaces nothing new; changing a value counts as replaced.
+    final again = await importDaysCsv(csv: bulk);
+    expect((again.updated, again.unchanged), (0, 3));
+    final changed = await importDaysCsv(
+        csv: 'date,pause,target\n2025-06-02,01:00,\n');
+    expect((changed.updated, changed.replaced), (1, 1));
+    mon = await dayAt('2025-06-02', now);
+    expect((mon.pauseText, mon.targetText), ('01h 00m', '06h 00m'));
+
+    // Both kinds show up in the days export.
+    final after = await exportDaysCsv(nowUnix: now, utcOffsetSecs: offset);
+    expect(after.trim().split('\n'),
+        contains('2025-06-03,Tue,00:45,08:00,00:00,0.00,-08:00'));
   });
 
   testWidgets('UI: punch in and out, then see it in the day view',

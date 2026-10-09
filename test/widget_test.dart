@@ -36,8 +36,8 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Finder buttonFinder(String label) => find.ancestor(
-      of: find.text(label), matching: find.byType(StyledButton));
+  Finder buttonFinder(String label) =>
+      find.ancestor(of: find.text(label), matching: find.byType(StyledButton));
   StyledButton button(WidgetTester tester, String label) =>
       tester.widget<StyledButton>(buttonFinder(label));
 
@@ -55,8 +55,9 @@ void main() {
     expect(button(tester, 'Stop').onPressed, isNotNull);
   });
 
-  testWidgets('Button state follows the stored punch state on startup',
-      (tester) async {
+  testWidgets('Button state follows the stored punch state on startup', (
+    tester,
+  ) async {
     api.punchedIn = true;
     await pumpApp(tester);
 
@@ -94,8 +95,9 @@ void main() {
     expect(find.text('-05h 54m'), findsOneWidget); // difference
   });
 
-  testWidgets('Day view shows manually set target and can reset it',
-      (tester) async {
+  testWidgets('Day view shows manually set target and can reset it', (
+    tester,
+  ) async {
     api.targetOverride = 240;
     await pumpApp(tester);
     await tester.tap(find.text('Day view'));
@@ -155,7 +157,11 @@ void main() {
     expect(find.textContaining('Week 41'), findsOneWidget);
     final now = DateTime.now();
     for (var i = 0; i < 7; i++) {
-      final day = DateTime(now.year, now.month, now.day - (now.weekday - 1) + i);
+      final day = DateTime(
+        now.year,
+        now.month,
+        now.day - (now.weekday - 1) + i,
+      );
       expect(find.text(DateFormat('E d').format(day)), findsOneWidget);
     }
     expect(find.text('Sum'), findsOneWidget);
@@ -164,14 +170,20 @@ void main() {
     expect(find.text('-37h 00m'), findsOneWidget); // weekly difference
   });
 
-  testWidgets('Week view: tapping a day opens it in the day view',
-      (tester) async {
+  testWidgets('Week view: tapping a day opens it in the day view', (
+    tester,
+  ) async {
     await pumpApp(tester);
     await tester.tap(find.widgetWithText(OutlinedButton, 'Week view'));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text(DateFormat('E d').format(
-        DateTime.now().subtract(Duration(days: DateTime.now().weekday - 1)))));
+    await tester.tap(
+      find.text(
+        DateFormat('E d').format(
+          DateTime.now().subtract(Duration(days: DateTime.now().weekday - 1)),
+        ),
+      ),
+    );
     await tester.pumpAndSettle();
 
     expect(find.text('Day view'), findsOneWidget); // app bar title
@@ -201,8 +213,10 @@ void main() {
 
     await tester.tap(find.byTooltip('Previous week'));
     await tester.pumpAndSettle();
-    expect(api.calls.last,
-        'getWeek(${dateKey(DateTime(today.year, today.month, today.day - 7))})');
+    expect(
+      api.calls.last,
+      'getWeek(${dateKey(DateTime(today.year, today.month, today.day - 7))})',
+    );
 
     await tester.tap(find.byTooltip('Next week'));
     await tester.pumpAndSettle();
@@ -223,14 +237,17 @@ void main() {
     }
 
     // "Start"/"Stop" also appear in the log table's header behind the dialog.
-    Finder inDialog(String text) =>
-        find.descendant(of: find.byType(AlertDialog), matching: find.text(text));
+    Finder inDialog(String text) => find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.text(text),
+    );
 
     final s0800 = FakeRustLibApi.unix0800;
     final s0930 = FakeRustLibApi.unix0930;
 
-    testWidgets('saving without changes keeps the exact stored times',
-        (tester) async {
+    testWidgets('saving without changes keeps the exact stored times', (
+      tester,
+    ) async {
       await openDayWithOneStretch(tester);
 
       await tester.tap(find.text('08:00'));
@@ -275,12 +292,17 @@ void main() {
       final call = api.calls.single;
       expect(call, startsWith('updateInterval(1, 2, $s0800, 7200, '));
       final stop = DateTime(2026, 10, 8, 10, 15);
-      expect(call, endsWith(
-          ', ${stop.millisecondsSinceEpoch ~/ 1000}, ${stop.timeZoneOffset.inSeconds})'));
+      expect(
+        call,
+        endsWith(
+          ', ${stop.millisecondsSinceEpoch ~/ 1000}, ${stop.timeZoneOffset.inSeconds})',
+        ),
+      );
     });
 
-    testWidgets('the dialog has separate date and time buttons',
-        (tester) async {
+    testWidgets('the dialog has separate date and time buttons', (
+      tester,
+    ) async {
       await openDayWithOneStretch(tester);
       await tester.tap(find.text('08:00'));
       await tester.pumpAndSettle();
@@ -288,15 +310,27 @@ void main() {
       for (final k in ['start-date', 'start-time', 'end-date', 'end-time']) {
         expect(find.byKey(Key(k)), findsOneWidget, reason: k);
       }
-      expect(find.descendant(
-              of: find.byKey(const Key('start-time')), matching: find.text('08:00')),
-          findsOneWidget);
-      expect(find.descendant(
-              of: find.byKey(const Key('end-time')), matching: find.text('09:30')),
-          findsOneWidget);
-      expect(find.descendant(
-              of: find.byKey(const Key('end-date')), matching: find.text('10/8/2026')),
-          findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('start-time')),
+          matching: find.text('08:00'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('end-time')),
+          matching: find.text('09:30'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('end-date')),
+          matching: find.text('10/8/2026'),
+        ),
+        findsOneWidget,
+      );
     });
 
     testWidgets('changing only the stop date keeps its time', (tester) async {
@@ -314,9 +348,16 @@ void main() {
       await tester.pumpAndSettle();
 
       final stop = DateTime(2026, 10, 9, 9, 30);
-      expect(api.calls.single, startsWith('updateInterval(1, 2, $s0800, 7200, '));
-      expect(api.calls.single, endsWith(
-          ', ${stop.millisecondsSinceEpoch ~/ 1000}, ${stop.timeZoneOffset.inSeconds})'));
+      expect(
+        api.calls.single,
+        startsWith('updateInterval(1, 2, $s0800, 7200, '),
+      );
+      expect(
+        api.calls.single,
+        endsWith(
+          ', ${stop.millisecondsSinceEpoch ~/ 1000}, ${stop.timeZoneOffset.inSeconds})',
+        ),
+      );
     });
 
     testWidgets('cancel changes nothing', (tester) async {
@@ -367,8 +408,9 @@ void main() {
       expect(find.text('running'), findsOneWidget);
     });
 
-    testWidgets('adding a time offers 08:00-09:00 on the shown day',
-        (tester) async {
+    testWidgets('adding a time offers 08:00-09:00 on the shown day', (
+      tester,
+    ) async {
       await openDayWithOneStretch(tester);
       await tester.tap(find.text('Add time'));
       await tester.pumpAndSettle();
@@ -382,15 +424,18 @@ void main() {
       final start = DateTime(today.year, today.month, today.day, 8);
       final end = DateTime(today.year, today.month, today.day, 9);
       int u(DateTime d) => d.millisecondsSinceEpoch ~/ 1000;
-      expect(api.calls.single,
-          'addInterval(${u(start)}, ${start.timeZoneOffset.inSeconds}, '
-          '${u(end)}, ${end.timeZoneOffset.inSeconds})');
+      expect(
+        api.calls.single,
+        'addInterval(${u(start)}, ${start.timeZoneOffset.inSeconds}, '
+        '${u(end)}, ${end.timeZoneOffset.inSeconds})',
+      );
       expect(find.text('Duration'), findsOneWidget);
       expect(find.text('01h 00m'), findsOneWidget);
     });
 
-    testWidgets('a rejected edit shows the reason and keeps the list',
-        (tester) async {
+    testWidgets('a rejected edit shows the reason and keeps the list', (
+      tester,
+    ) async {
       await openDayWithOneStretch(tester);
       api.failNext = 'the times would overlap other punches';
       await tester.tap(find.text('08:00'));
@@ -398,8 +443,10 @@ void main() {
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
 
-      expect(find.text('the times would overlap other punches'),
-          findsOneWidget);
+      expect(
+        find.text('the times would overlap other punches'),
+        findsOneWidget,
+      );
       expect(find.text('09:30'), findsOneWidget);
     });
   });
@@ -412,20 +459,30 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    /// Drawer -> Import CSV -> read the help -> Choose file...
+    Future<void> startImport(WidgetTester tester) async {
+      await chooseFromDrawer(tester, 'Import CSV');
+      await tester.tap(find.text('Choose file…'));
+      await tester.pumpAndSettle();
+    }
+
     testWidgets('export saves a times file and a days file', (tester) async {
       await pumpApp(tester);
       await chooseFromDrawer(tester, 'Export CSV');
 
       final today = dateKey(DateTime.now());
-      expect(files.saved.map((e) => e.key),
-          ['stechuhr-times-$today.csv', 'stechuhr-days-$today.csv']);
+      expect(files.saved.map((e) => e.key), [
+        'stechuhr-times-$today.csv',
+        'stechuhr-days-$today.csv',
+      ]);
       expect(files.saved[0].value, 'start,stop\nTIMES\n');
       expect(files.saved[1].value, 'date,weekday\nDAYS\n');
       expect(find.text('Exported times and days'), findsOneWidget);
     });
 
-    testWidgets('cancelling the first save dialog stops the export',
-        (tester) async {
+    testWidgets('cancelling the first save dialog stops the export', (
+      tester,
+    ) async {
       files.saveAnswers = [false];
       await pumpApp(tester);
       await chooseFromDrawer(tester, 'Export CSV');
@@ -435,8 +492,9 @@ void main() {
       expect(find.textContaining('Exported'), findsNothing);
     });
 
-    testWidgets('cancelling the second one keeps the times file',
-        (tester) async {
+    testWidgets('cancelling the second one keeps the times file', (
+      tester,
+    ) async {
       files.saveAnswers = [true, false];
       await pumpApp(tester);
       await chooseFromDrawer(tester, 'Export CSV');
@@ -445,8 +503,9 @@ void main() {
       expect(find.text('Exported times only'), findsOneWidget);
     });
 
-    testWidgets('import shows a preview with conflicts and then imports',
-        (tester) async {
+    testWidgets('import shows a preview with conflicts and then imports', (
+      tester,
+    ) async {
       files.pickAnswer = 'start,stop\nROWS\n';
       api.importResult = const ImportSummary(
         rows: 4,
@@ -454,19 +513,24 @@ void main() {
         duplicates: 1,
         conflicts: [
           ImportConflictView(
-              line: 5, text: '2026-10-08T11:00:00+02:00,', reason: 'overlaps another stretch'),
+            line: 5,
+            text: '2026-10-08T11:00:00+02:00,',
+            reason: 'overlaps another stretch',
+          ),
         ],
       );
       await pumpApp(tester);
-      await chooseFromDrawer(tester, 'Import CSV');
+      await startImport(tester);
 
       expect(find.text('Import times'), findsOneWidget);
       expect(find.text('4 rows in the file:'), findsOneWidget);
       expect(find.text('• 2 new, will be added'), findsOneWidget);
       expect(find.text('• 1 already present, skipped'), findsOneWidget);
       expect(find.text('• 1 conflicts, skipped'), findsOneWidget);
-      expect(find.textContaining('Line 5: overlaps another stretch'),
-          findsOneWidget);
+      expect(
+        find.textContaining('Line 5: overlaps another stretch'),
+        findsOneWidget,
+      );
       // Nothing written yet.
       expect(api.calls.where((c) => c.startsWith('importTimesCsv')), isEmpty);
 
@@ -479,10 +543,14 @@ void main() {
 
     testWidgets('cancelling the preview imports nothing', (tester) async {
       files.pickAnswer = 'start,stop\n';
-      api.importResult =
-          const ImportSummary(rows: 1, added: 1, duplicates: 0, conflicts: []);
+      api.importResult = const ImportSummary(
+        rows: 1,
+        added: 1,
+        duplicates: 0,
+        conflicts: [],
+      );
       await pumpApp(tester);
-      await chooseFromDrawer(tester, 'Import CSV');
+      await startImport(tester);
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
 
@@ -490,13 +558,16 @@ void main() {
       expect(find.textContaining('Imported'), findsNothing);
     });
 
-    testWidgets('a file with nothing new offers only to close',
-        (tester) async {
+    testWidgets('a file with nothing new offers only to close', (tester) async {
       files.pickAnswer = 'start,stop\n';
-      api.importResult =
-          const ImportSummary(rows: 3, added: 0, duplicates: 3, conflicts: []);
+      api.importResult = const ImportSummary(
+        rows: 3,
+        added: 0,
+        duplicates: 3,
+        conflicts: [],
+      );
       await pumpApp(tester);
-      await chooseFromDrawer(tester, 'Import CSV');
+      await startImport(tester);
 
       expect(find.text('• 3 already present, skipped'), findsOneWidget);
       expect(find.textContaining('Import 0'), findsNothing);
@@ -506,21 +577,117 @@ void main() {
     testWidgets('cancelling the file dialog does nothing', (tester) async {
       files.pickAnswer = null;
       await pumpApp(tester);
-      await chooseFromDrawer(tester, 'Import CSV');
+      await startImport(tester);
 
       expect(api.calls, isEmpty);
       expect(find.text('Import times'), findsNothing);
     });
 
+    testWidgets('the help explains both formats before any file is chosen', (
+      tester,
+    ) async {
+      await pumpApp(tester);
+      await chooseFromDrawer(tester, 'Import CSV');
+
+      expect(find.text('Import CSV'), findsOneWidget);
+      expect(files.dialogTitles, isEmpty, reason: 'no file dialog yet');
+      // Both headers, with examples, and the key rules.
+      expect(
+        find.textContaining('start,stop\n2026-10-08T08:00:00+02:00'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('date,pause,target\n2026-10-05,00:30,07:24'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Leave stop empty'), findsOneWidget);
+      expect(
+        find.textContaining('An empty cell keeps the current value'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('exported days file is for spreadsheets only'),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(files.dialogTitles, isEmpty);
+      expect(find.text('Import CSV'), findsNothing);
+    });
+
+    testWidgets('a pauses and targets file gets its own preview', (
+      tester,
+    ) async {
+      files.pickAnswer = 'date,pause,target\n2026-10-05,00:30,07:24\n';
+      api.daysImportResult = const DaysImportSummary(
+        rows: 5,
+        updated: 3,
+        unchanged: 1,
+        replaced: 2,
+        conflicts: [
+          ImportConflictView(
+            line: 4,
+            text: '08.10.2026,00:30,',
+            reason: "'08.10.2026' is not a date like 2026-10-08",
+          ),
+        ],
+      );
+      await pumpApp(tester);
+      await startImport(tester);
+
+      expect(find.text('Import pauses and targets'), findsOneWidget);
+      expect(find.text('5 rows in the file:'), findsOneWidget);
+      expect(find.text('• 3 days will be updated'), findsOneWidget);
+      expect(
+        find.textContaining('2 of them replace an existing pause'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('• 1 days already have these values, unchanged'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Line 4:'), findsOneWidget);
+      expect(api.calls.where((c) => c.startsWith('importDaysCsv')), isEmpty);
+
+      await tester.tap(find.text('Update 3'));
+      await tester.pumpAndSettle();
+
+      expect(api.calls.last, startsWith('importDaysCsv(date,pause,target'));
+      expect(find.text('Updated 3 days'), findsOneWidget);
+    });
+
+    testWidgets(
+      'a pauses and targets file that changes nothing offers only to close',
+      (tester) async {
+        files.pickAnswer = 'date,pause,target\n';
+        api.daysImportResult = const DaysImportSummary(
+          rows: 2,
+          updated: 0,
+          unchanged: 2,
+          replaced: 0,
+          conflicts: [],
+        );
+        await pumpApp(tester);
+        await startImport(tester);
+
+        expect(find.text('Close'), findsOneWidget);
+        expect(find.textContaining('Update '), findsNothing);
+      },
+    );
+
     testWidgets('an unusable file shows the reason', (tester) async {
       files.pickAnswer = 'date,weekday\n';
       api.failNext = 'cannot read the CSV file: expected the header start,stop';
       await pumpApp(tester);
-      await chooseFromDrawer(tester, 'Import CSV');
+      await startImport(tester);
 
-      expect(find.textContaining('Import failed: cannot read the CSV file'),
-          findsOneWidget);
+      expect(find.text('Cannot import this file'), findsOneWidget);
+      expect(find.textContaining('cannot read the CSV file'), findsOneWidget);
       expect(find.text('Import times'), findsNothing);
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      expect(find.text('Cannot import this file'), findsNothing);
     });
   });
 }

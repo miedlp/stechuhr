@@ -60,8 +60,10 @@ class FakeRustLibApi implements RustLibApi {
   String? failNext;
 
   String _hm(int unix, int offset) {
-    final d = DateTime.fromMillisecondsSinceEpoch(unix * 1000, isUtc: true)
-        .add(Duration(seconds: offset));
+    final d = DateTime.fromMillisecondsSinceEpoch(
+      unix * 1000,
+      isUtc: true,
+    ).add(Duration(seconds: offset));
     return '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
   }
 
@@ -76,7 +78,9 @@ class FakeRustLibApi implements RustLibApi {
     final minutes = endUnix == null ? 0 : (endUnix - startUnix) ~/ 60;
     return SliceView(
       start: _hm(startUnix, startOffset),
-      end: endUnix == null ? _hm(startUnix, startOffset) : _hm(endUnix, endOffset ?? 7200),
+      end: endUnix == null
+          ? _hm(startUnix, startOffset)
+          : _hm(endUnix, endOffset ?? 7200),
       duration: _f(minutes),
       fromPreviousDay: false,
       continuesNextDay: false,
@@ -111,7 +115,11 @@ class FakeRustLibApi implements RustLibApi {
     } else {
       final r = slices.last;
       slices[slices.length - 1] = slice(
-          inId: r.inId, outId: nextId++, startUnix: r.startUnix, endUnix: unix0930);
+        inId: r.inId,
+        outId: nextId++,
+        startUnix: r.startUnix,
+        endUnix: unix0930,
+      );
     }
   }
 
@@ -122,15 +130,20 @@ class FakeRustLibApi implements RustLibApi {
     int? endUnix,
     int? endUtcOffsetSecs,
   }) async {
-    calls.add('addInterval($startUnix, $startUtcOffsetSecs, $endUnix, $endUtcOffsetSecs)');
+    calls.add(
+      'addInterval($startUnix, $startUtcOffsetSecs, $endUnix, $endUtcOffsetSecs)',
+    );
     _maybeFail();
-    slices.add(slice(
+    slices.add(
+      slice(
         inId: nextId++,
         outId: endUnix == null ? null : nextId++,
         startUnix: startUnix,
         startOffset: startUtcOffsetSecs,
         endUnix: endUnix,
-        endOffset: endUtcOffsetSecs));
+        endOffset: endUtcOffsetSecs,
+      ),
+    );
   }
 
   @override
@@ -143,16 +156,18 @@ class FakeRustLibApi implements RustLibApi {
     int? endUtcOffsetSecs,
   }) async {
     calls.add(
-        'updateInterval($inId, $outId, $startUnix, $startUtcOffsetSecs, $endUnix, $endUtcOffsetSecs)');
+      'updateInterval($inId, $outId, $startUnix, $startUtcOffsetSecs, $endUnix, $endUtcOffsetSecs)',
+    );
     _maybeFail();
     final i = slices.indexWhere((r) => r.inId == inId);
     slices[i] = slice(
-        inId: inId,
-        outId: outId ?? (endUnix == null ? null : nextId++),
-        startUnix: startUnix,
-        startOffset: startUtcOffsetSecs,
-        endUnix: endUnix,
-        endOffset: endUtcOffsetSecs);
+      inId: inId,
+      outId: outId ?? (endUnix == null ? null : nextId++),
+      startUnix: startUnix,
+      startOffset: startUtcOffsetSecs,
+      endUnix: endUnix,
+      endOffset: endUtcOffsetSecs,
+    );
     punchedIn = endUnix == null;
   }
 
@@ -205,18 +220,20 @@ class FakeRustLibApi implements RustLibApi {
     final d = DateTime.parse(date);
     final monday = DateTime(d.year, d.month, d.day - (d.weekday - 1));
     WeekRowView row(DateTime day, int target) => WeekRowView(
-          label: DateFormat('E d').format(day),
-          date: dateKey(day),
-          pauseText: _f(0),
-          targetText: _f(target),
-          workedText: _f(0),
-          diffText: _f(-target),
-          decimalHoursText: '0.00',
-        );
+      label: DateFormat('E d').format(day),
+      date: dateKey(day),
+      pauseText: _f(0),
+      targetText: _f(target),
+      workedText: _f(0),
+      diffText: _f(-target),
+      decimalHoursText: '0.00',
+    );
     final days = [
       for (var i = 0; i < 7; i++)
-        row(DateTime(monday.year, monday.month, monday.day + i),
-            i < 5 ? 444 : 0)
+        row(
+          DateTime(monday.year, monday.month, monday.day + i),
+          i < 5 ? 444 : 0,
+        ),
     ];
     final sunday = DateTime(monday.year, monday.month, monday.day + 6);
     return WeekView(
@@ -239,7 +256,46 @@ class FakeRustLibApi implements RustLibApi {
 
   /// What the next preview/import reports.
   ImportSummary importResult = const ImportSummary(
-      rows: 0, added: 0, duplicates: 0, conflicts: []);
+    rows: 0,
+    added: 0,
+    duplicates: 0,
+    conflicts: [],
+  );
+
+  /// What the next days preview/import reports.
+  DaysImportSummary daysImportResult = const DaysImportSummary(
+    rows: 0,
+    updated: 0,
+    unchanged: 0,
+    replaced: 0,
+    conflicts: [],
+  );
+
+  /// Like the real one: the header decides.
+  @override
+  Future<CsvFileKind> crateApiTimelogDetectCsvKind({
+    required String csv,
+  }) async {
+    calls.add('detectCsvKind');
+    _maybeFail();
+    return csv.startsWith('date') ? CsvFileKind.days : CsvFileKind.times;
+  }
+
+  @override
+  Future<DaysImportSummary> crateApiTimelogPreviewDaysCsv({
+    required String csv,
+  }) async {
+    calls.add('previewDaysCsv($csv)');
+    return daysImportResult;
+  }
+
+  @override
+  Future<DaysImportSummary> crateApiTimelogImportDaysCsv({
+    required String csv,
+  }) async {
+    calls.add('importDaysCsv($csv)');
+    return daysImportResult;
+  }
 
   @override
   Future<String> crateApiTimelogExportTimesCsv() async {
@@ -295,8 +351,7 @@ class FakeRustLibApi implements RustLibApi {
   @override
   Future<Int32List> crateApiTimelogGetTargetSchedule({
     required String date,
-  }) async =>
-      Int32List.fromList(schedule);
+  }) async => Int32List.fromList(schedule);
 
   @override
   Future<void> crateApiTimelogSetTargetSchedule({
