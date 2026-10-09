@@ -503,50 +503,136 @@ void main() {
       expect(find.text('Exported times only'), findsOneWidget);
     });
 
-    testWidgets('import shows a preview with conflicts and then imports', (
+    testWidgets('import shows what is replaced and then imports', (
+      tester,
+    ) async {
+      files.pickAnswer = 'start,stop\nROWS\n';
+      api.importResult = const ImportSummary(
+        rows: 5,
+        daysReplaced: 2,
+        added: 3,
+        unchanged: 1,
+        removed: 2,
+        conflicts: [],
+      );
+      await pumpApp(tester);
+      await startImport(tester);
+
+      expect(find.text('Import times'), findsOneWidget);
+      expect(find.text('5 rows in the file, covering 2 days:'), findsOneWidget);
+      expect(find.text('• 3 stretches will be added'), findsOneWidget);
+      expect(find.text('• 1 are already in the app'), findsOneWidget);
+      expect(
+        find.textContaining(
+          '2 existing stretches on these days are not in the file and will be DELETED',
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('replaced as a whole'), findsOneWidget);
+      // Nothing written yet.
+      expect(api.calls.where((c) => c.startsWith('importTimesCsv')), isEmpty);
+
+      await tester.tap(find.text('Import'));
+      await tester.pumpAndSettle();
+
+      expect(api.calls.last, 'importTimesCsv(start,stop\nROWS\n)');
+      expect(find.text('Imported 3 times, deleted 2'), findsOneWidget);
+    });
+
+    testWidgets('no deletion line when nothing is removed', (tester) async {
+      files.pickAnswer = 'start,stop\n';
+      api.importResult = const ImportSummary(
+        rows: 1,
+        daysReplaced: 1,
+        added: 1,
+        unchanged: 0,
+        removed: 0,
+        conflicts: [],
+      );
+      await pumpApp(tester);
+      await startImport(tester);
+
+      expect(find.textContaining('DELETED'), findsNothing);
+    });
+
+    testWidgets('a file with problems imports nothing and lists every row', (
       tester,
     ) async {
       files.pickAnswer = 'start,stop\nROWS\n';
       api.importResult = const ImportSummary(
         rows: 4,
-        added: 2,
-        duplicates: 1,
+        daysReplaced: 0,
+        added: 0,
+        unchanged: 0,
+        removed: 0,
         conflicts: [
+          ImportConflictView(
+            line: 2,
+            text: '08.10.2026 08:00,2026-10-08T12:00:00+02:00',
+            reason: "invalid start: '08.10.2026 08:00' is not a timestamp",
+          ),
           ImportConflictView(
             line: 5,
             text: '2026-10-08T11:00:00+02:00,',
-            reason: 'overlaps another stretch',
+            reason: 'overlaps the stretch in line 3',
           ),
         ],
       );
       await pumpApp(tester);
       await startImport(tester);
 
-      expect(find.text('Import times'), findsOneWidget);
-      expect(find.text('4 rows in the file:'), findsOneWidget);
-      expect(find.text('• 2 new, will be added'), findsOneWidget);
-      expect(find.text('• 1 already present, skipped'), findsOneWidget);
-      expect(find.text('• 1 conflicts, skipped'), findsOneWidget);
+      expect(find.text('Nothing was imported'), findsOneWidget);
+      expect(find.textContaining('These 2 rows have problems'), findsOneWidget);
+      expect(find.textContaining('Line 2: invalid start'), findsOneWidget);
       expect(
-        find.textContaining('Line 5: overlaps another stretch'),
+        find.textContaining('08.10.2026 08:00,2026-10-08T12:00:00+02:00'),
         findsOneWidget,
       );
-      // Nothing written yet.
+      expect(
+        find.textContaining('Line 5: overlaps the stretch in line 3'),
+        findsOneWidget,
+      );
+      // No confirmation to give: there is nothing to import.
+      expect(find.text('Import times'), findsNothing);
+      expect(find.text('Import'), findsNothing);
       expect(api.calls.where((c) => c.startsWith('importTimesCsv')), isEmpty);
 
-      await tester.tap(find.text('Import 2'));
+      await tester.tap(find.text('OK'));
       await tester.pumpAndSettle();
+      expect(find.text('Nothing was imported'), findsNothing);
+    });
 
-      expect(api.calls.last, 'importTimesCsv(start,stop\nROWS\n)');
-      expect(find.text('Imported 2 times'), findsOneWidget);
+    testWidgets('a single problem is worded in the singular', (tester) async {
+      files.pickAnswer = 'date,pause,target\nROWS\n';
+      api.daysImportResult = const DaysImportSummary(
+        rows: 2,
+        updated: 1,
+        unchanged: 0,
+        replaced: 0,
+        conflicts: [
+          ImportConflictView(
+            line: 3,
+            text: 'nope,00:10,',
+            reason: "'nope' is not a date like 2026-10-08",
+          ),
+        ],
+      );
+      await pumpApp(tester);
+      await startImport(tester);
+
+      expect(find.textContaining('This row has a problem'), findsOneWidget);
+      expect(find.textContaining('Line 3:'), findsOneWidget);
+      expect(api.calls.where((c) => c.startsWith('importDaysCsv')), isEmpty);
     });
 
     testWidgets('cancelling the preview imports nothing', (tester) async {
       files.pickAnswer = 'start,stop\n';
       api.importResult = const ImportSummary(
         rows: 1,
+        daysReplaced: 1,
         added: 1,
-        duplicates: 0,
+        unchanged: 0,
+        removed: 0,
         conflicts: [],
       );
       await pumpApp(tester);
@@ -558,19 +644,23 @@ void main() {
       expect(find.textContaining('Imported'), findsNothing);
     });
 
-    testWidgets('a file with nothing new offers only to close', (tester) async {
+    testWidgets('a file that changes nothing offers only to close', (
+      tester,
+    ) async {
       files.pickAnswer = 'start,stop\n';
       api.importResult = const ImportSummary(
         rows: 3,
+        daysReplaced: 1,
         added: 0,
-        duplicates: 3,
+        unchanged: 3,
+        removed: 0,
         conflicts: [],
       );
       await pumpApp(tester);
       await startImport(tester);
 
-      expect(find.text('• 3 already present, skipped'), findsOneWidget);
-      expect(find.textContaining('Import 0'), findsNothing);
+      expect(find.text('• 3 are already in the app'), findsOneWidget);
+      expect(find.text('Import'), findsNothing);
       expect(find.text('Close'), findsOneWidget);
     });
 
@@ -601,6 +691,17 @@ void main() {
         findsOneWidget,
       );
       expect(find.textContaining('Leave stop empty'), findsOneWidget);
+      expect(find.textContaining('replaced as a whole'), findsOneWidget);
+      expect(
+        find.textContaining('A stretch belongs to the day it starts on'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining(
+          'nothing is imported and all faulty rows are listed',
+        ),
+        findsOneWidget,
+      );
       expect(
         find.textContaining('An empty cell keeps the current value'),
         findsOneWidget,
@@ -621,23 +722,17 @@ void main() {
     ) async {
       files.pickAnswer = 'date,pause,target\n2026-10-05,00:30,07:24\n';
       api.daysImportResult = const DaysImportSummary(
-        rows: 5,
+        rows: 4,
         updated: 3,
         unchanged: 1,
         replaced: 2,
-        conflicts: [
-          ImportConflictView(
-            line: 4,
-            text: '08.10.2026,00:30,',
-            reason: "'08.10.2026' is not a date like 2026-10-08",
-          ),
-        ],
+        conflicts: [],
       );
       await pumpApp(tester);
       await startImport(tester);
 
       expect(find.text('Import pauses and targets'), findsOneWidget);
-      expect(find.text('5 rows in the file:'), findsOneWidget);
+      expect(find.text('4 rows in the file:'), findsOneWidget);
       expect(find.text('• 3 days will be updated'), findsOneWidget);
       expect(
         find.textContaining('2 of them replace an existing pause'),
@@ -647,7 +742,6 @@ void main() {
         find.text('• 1 days already have these values, unchanged'),
         findsOneWidget,
       );
-      expect(find.textContaining('Line 4:'), findsOneWidget);
       expect(api.calls.where((c) => c.startsWith('importDaysCsv')), isEmpty);
 
       await tester.tap(find.text('Update 3'));

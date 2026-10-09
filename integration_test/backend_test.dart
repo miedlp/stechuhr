@@ -42,8 +42,9 @@ void main() {
   tearDownAll(() => tmp.delete(recursive: true));
 
   // The sequence below depends on the order, so it is a single test.
-  testWidgets('punches, pause, midnight split, targets and schedule',
-      (tester) async {
+  testWidgets('punches, pause, midnight split, targets and schedule', (
+    tester,
+  ) async {
     final later = at(2025, 3, 20, 12, 0);
 
     expect(await isPunchedIn(), isFalse);
@@ -55,15 +56,20 @@ void main() {
     await setPause(date: '2025-03-12', minutes: 30);
 
     var d = await dayAt('2025-03-12', later);
-    expect(d.slices.map((s) => '${s.start}-${s.end} ${s.duration}'),
-        ['08:00-12:00 04h 00m', '13:00-17:30 04h 30m']);
+    expect(d.slices.map((s) => '${s.start}-${s.end} ${s.duration}'), [
+      '08:00-12:00 04h 00m',
+      '13:00-17:30 04h 30m',
+    ]);
     expect(d.workedText, '08h 00m');
     expect(d.decimalHoursText, '8.00');
     expect(d.targetText, '07h 24m'); // Wednesday
     expect(d.diffText, '00h 36m');
 
     // Out after out is rejected and changes nothing.
-    await expectLater(punchAt(false, at(2025, 3, 12, 18, 0)), throwsA(anything));
+    await expectLater(
+      punchAt(false, at(2025, 3, 12, 18, 0)),
+      throwsA(anything),
+    );
     expect(await isPunchedIn(), isFalse);
 
     // 23:00 -> 02:00 is split over two days.
@@ -86,22 +92,48 @@ void main() {
 
     // A new schedule applies only from its valid-from date.
     await setTargetSchedule(
-        validFrom: '2025-03-14', minutes: [480, 480, 480, 480, 480, 0, 0]);
+      validFrom: '2025-03-14',
+      minutes: [480, 480, 480, 480, 480, 0, 0],
+    );
     expect((await dayAt('2025-03-12', later)).targetText, '07h 24m');
     expect((await dayAt('2025-03-14', later)).targetText, '08h 00m'); // Friday
-    expect(await getTargetSchedule(date: '2025-03-14'),
-        [480, 480, 480, 480, 480, 0, 0]);
-    expect(await getTargetSchedule(date: '2025-03-13'),
-        [444, 444, 444, 444, 444, 0, 0]);
+    expect(await getTargetSchedule(date: '2025-03-14'), [
+      480,
+      480,
+      480,
+      480,
+      480,
+      0,
+      0,
+    ]);
+    expect(await getTargetSchedule(date: '2025-03-13'), [
+      444,
+      444,
+      444,
+      444,
+      444,
+      0,
+      0,
+    ]);
 
     // The week of 2025-03-10..16 sees the above: Wed 12 (9h with the pause),
     // Thu 13 (2h), and the schedule change on Fri 14 (8h target).
     final w = await getWeek(
-        date: '2025-03-15', nowUnix: later, utcOffsetSecs: offset);
+      date: '2025-03-15',
+      nowUnix: later,
+      utcOffsetSecs: offset,
+    );
     expect((w.isoYear, w.isoWeek), (2025, 11));
     expect((w.firstDate, w.lastDate), ('2025-03-10', '2025-03-16'));
-    expect(w.days.map((d) => d.label),
-        ['Mon 10', 'Tue 11', 'Wed 12', 'Thu 13', 'Fri 14', 'Sat 15', 'Sun 16']);
+    expect(w.days.map((d) => d.label), [
+      'Mon 10',
+      'Tue 11',
+      'Wed 12',
+      'Thu 13',
+      'Fri 14',
+      'Sat 15',
+      'Sun 16',
+    ]);
     expect(w.days[2].workedText, '09h 00m');
     expect(w.days[2].pauseText, '00h 30m');
     expect(w.days[3].workedText, '02h 00m');
@@ -120,22 +152,23 @@ void main() {
       final f = from.split(':').map(int.parse).toList();
       final t = to.split(':').map(int.parse).toList();
       return addInterval(
-          startUnix: at(2025, 4, 7, f[0], f[1]),
-          startUtcOffsetSecs: offset,
-          endUnix: at(2025, 4, 7, t[0], t[1]),
-          endUtcOffsetSecs: offset);
+        startUnix: at(2025, 4, 7, f[0], f[1]),
+        startUtcOffsetSecs: offset,
+        endUnix: at(2025, 4, 7, t[0], t[1]),
+        endUtcOffsetSecs: offset,
+      );
     }
 
     Future<void> update(SliceView s, {int? start, int? end}) => updateInterval(
-          inId: s.inId,
-          outId: s.outId,
-          startUnix: start ?? s.startUnix,
-          startUtcOffsetSecs: s.startUtcOffsetSecs,
-          endUnix: end ?? s.endUnix,
-          endUtcOffsetSecs: (end ?? s.endUnix) == null
-              ? null
-              : (s.endUtcOffsetSecs ?? offset),
-        );
+      inId: s.inId,
+      outId: s.outId,
+      startUnix: start ?? s.startUnix,
+      startUtcOffsetSecs: s.startUtcOffsetSecs,
+      endUnix: end ?? s.endUnix,
+      endUtcOffsetSecs: (end ?? s.endUnix) == null
+          ? null
+          : (s.endUtcOffsetSecs ?? offset),
+    );
 
     await add('08:00', '12:00');
     await add('13:00', '17:00');
@@ -150,13 +183,16 @@ void main() {
 
     // An overlap is rejected with a readable reason and changes nothing.
     await expectLater(
-        update(d.slices[0], end: at(2025, 4, 7, 14, 0)),
-        throwsA(predicate((e) => e.toString().contains('overlap'))));
+      update(d.slices[0], end: at(2025, 4, 7, 14, 0)),
+      throwsA(predicate((e) => e.toString().contains('overlap'))),
+    );
     expect((await dayAt('2025-04-07', now)).workedText, '08h 30m');
 
     // Stop before start is rejected too.
-    await expectLater(update(d.slices[0], start: at(2025, 4, 7, 13, 0)),
-        throwsA(anything));
+    await expectLater(
+      update(d.slices[0], start: at(2025, 4, 7, 13, 0)),
+      throwsA(anything),
+    );
 
     // Insert a forgotten stretch between the two, then delete it again.
     await add('12:45', '12:55');
@@ -169,12 +205,13 @@ void main() {
     // Make the last stretch running (it is the last one, so this is valid),
     // and stop it again.
     await updateInterval(
-        inId: d.slices[1].inId,
-        outId: d.slices[1].outId,
-        startUnix: d.slices[1].startUnix,
-        startUtcOffsetSecs: offset,
-        endUnix: null,
-        endUtcOffsetSecs: null);
+      inId: d.slices[1].inId,
+      outId: d.slices[1].outId,
+      startUnix: d.slices[1].startUnix,
+      startUtcOffsetSecs: offset,
+      endUnix: null,
+      endUtcOffsetSecs: null,
+    );
     expect(await isPunchedIn(), isTrue);
     d = await dayAt('2025-04-07', at(2025, 4, 7, 18, 0));
     expect(d.slices.last.running, isTrue);
@@ -189,14 +226,25 @@ void main() {
     final times = await exportTimesCsv();
     final timeLines = times.trim().split('\n');
     expect(timeLines.first, 'start,stop');
-    expect(timeLines, contains('2025-03-12T08:00:00+01:00,2025-03-12T12:00:00+01:00'));
-    expect(timeLines, contains('2025-03-12T23:00:00+01:00,2025-03-13T02:00:00+01:00'));
-    expect(timeLines, contains('2025-04-07T08:00:00+01:00,2025-04-07T12:30:00+01:00'));
+    expect(
+      timeLines,
+      contains('2025-03-12T08:00:00+01:00,2025-03-12T12:00:00+01:00'),
+    );
+    expect(
+      timeLines,
+      contains('2025-03-12T23:00:00+01:00,2025-03-13T02:00:00+01:00'),
+    );
+    expect(
+      timeLines,
+      contains('2025-04-07T08:00:00+01:00,2025-04-07T12:30:00+01:00'),
+    );
 
     final days = await exportDaysCsv(nowUnix: now, utcOffsetSecs: offset);
     final dayLines = days.trim().split('\n');
-    expect(dayLines.first,
-        'date,weekday,pause,target,recorded,recorded_decimal,difference_to_target');
+    expect(
+      dayLines.first,
+      'date,weekday,pause,target,recorded,recorded_decimal,difference_to_target',
+    );
     // First day through "now", one row each.
     expect(dayLines[1], startsWith('2025-03-12,'));
     expect(dayLines.last, startsWith('2025-04-20,'));
@@ -208,74 +256,146 @@ void main() {
 
     // Importing what was just exported changes nothing.
     var summary = await previewTimesCsv(csv: times);
-    expect((summary.added, summary.conflicts.length), (0, 0));
-    expect(summary.duplicates, summary.rows);
+    expect(
+      (summary.added, summary.removed, summary.conflicts.length),
+      (0, 0, 0),
+    );
+    expect(summary.unchanged, summary.rows);
     summary = await importTimesCsv(csv: times);
     expect(summary.added, 0);
     expect(await exportTimesCsv(), times);
 
-    // A file with a new stretch, a duplicate and an overlapping row.
-    const file = 'start,stop\n'
-        '2025-05-05T08:00:00+01:00,2025-05-05T09:00:00+01:00\n'
-        '2025-04-07T08:00:00+01:00,2025-04-07T12:30:00+01:00\n'
-        '2025-04-07T09:00:00+01:00,2025-04-07T10:00:00+01:00\n';
-    final preview = await previewTimesCsv(csv: file);
-    expect((preview.rows, preview.added, preview.duplicates), (3, 1, 1));
-    expect(preview.conflicts.single.line, 4);
-    expect(preview.conflicts.single.reason, contains('overlaps'));
-    expect((await dayAt('2025-05-05', now)).slices, isEmpty, reason: 'preview writes nothing');
+    String stretch(String day, String from, String to) =>
+        '${day}T$from:00+01:00,${day}T$to:00+01:00\n';
 
-    await importTimesCsv(csv: file);
+    // A new day is added; the other days are not touched.
+    summary = await importTimesCsv(
+      csv: 'start,stop\n${stretch('2025-05-05', '08:00', '09:00')}',
+    );
+    expect((summary.added, summary.removed, summary.daysReplaced), (1, 0, 1));
     expect((await dayAt('2025-05-05', now)).workedText, '01h 00m');
-    expect((await dayAt('2025-04-07', now)).workedText, '08h 30m', reason: 'untouched');
+    expect((await dayAt('2025-04-07', now)).workedText, '08h 30m');
+
+    // A day in the file is replaced as a whole: changed, added and left out.
+    final replace =
+        'start,stop\n'
+        '${stretch('2025-05-05', '08:00', '09:30')}'
+        '${stretch('2025-05-05', '11:00', '12:00')}';
+    final preview = await previewTimesCsv(csv: replace);
+    expect((preview.rows, preview.daysReplaced), (2, 1));
+    expect((preview.added, preview.unchanged, preview.removed), (2, 0, 1));
+    expect(
+      (await dayAt('2025-05-05', now)).workedText,
+      '01h 00m',
+      reason: 'preview writes nothing',
+    );
+    await importTimesCsv(csv: replace);
+    expect((await dayAt('2025-05-05', now)).workedText, '02h 30m');
+
+    // Leaving a row out deletes that stretch.
+    summary = await importTimesCsv(
+      csv: 'start,stop\n${stretch('2025-05-05', '11:00', '12:00')}',
+    );
+    expect((summary.added, summary.unchanged, summary.removed), (0, 1, 1));
+    expect((await dayAt('2025-05-05', now)).slices.single.start, '11:00');
+    expect(
+      (await dayAt('2025-04-07', now)).workedText,
+      '08h 30m',
+      reason: 'other days untouched',
+    );
+
+    // Any problem aborts everything and lists every faulty row.
+    final faulty =
+        'start,stop\n'
+        '${stretch('2025-05-06', '08:00', '09:00')}'
+        '06.05.2025 10:00,2025-05-06T11:00:00+01:00\n'
+        '${stretch('2025-05-06', '10:00', '12:00')}'
+        '${stretch('2025-05-06', '11:00', '13:00')}';
+    summary = await importTimesCsv(csv: faulty);
+    expect(summary.conflicts.map((c) => c.line), [3, 5]);
+    expect(summary.conflicts[0].reason, contains('invalid start'));
+    expect(summary.conflicts[1].reason, contains('overlaps'));
+    expect(
+      (await dayAt('2025-05-06', now)).slices,
+      isEmpty,
+      reason: 'the valid rows were not imported either',
+    );
 
     // The exported days file is for spreadsheets and is refused with a hint.
     expect(await detectCsvKind(csv: times), CsvFileKind.times);
-    await expectLater(detectCsvKind(csv: days),
-        throwsA(predicate((e) => e.toString().contains('exported days file'))));
+    await expectLater(
+      detectCsvKind(csv: days),
+      throwsA(predicate((e) => e.toString().contains('exported days file'))),
+    );
     await expectLater(previewTimesCsv(csv: days), throwsA(anything));
-    await expectLater(detectCsvKind(csv: 'a,b\n1,2\n'),
-        throwsA(predicate((e) => e.toString().contains('date,pause,target'))));
+    await expectLater(
+      detectCsvKind(csv: 'a,b\n1,2\n'),
+      throwsA(predicate((e) => e.toString().contains('date,pause,target'))),
+    );
 
     // Pauses and targets in bulk. Since 14 March the schedule is 08:00 Mon-Fri.
-    const bulk = 'date,pause,target\n'
+    const good =
+        'date,pause,target\n'
         '2025-06-02,00:30,06:00\n'
         '2025-06-03,00:45,\n'
-        '2025-06-04,,08:00\n' // equals the schedule: nothing to set
-        'oops,00:10,\n';
+        '2025-06-04,,08:00\n'; // equals the schedule: nothing to set
+    const bulk = '${good}oops,00:10,\n';
     expect(await detectCsvKind(csv: bulk), CsvFileKind.days);
-    final p = await previewDaysCsv(csv: bulk);
-    expect((p.rows, p.updated, p.unchanged, p.replaced), (4, 2, 1, 0));
-    expect(p.conflicts.single.line, 5);
-    expect((await dayAt('2025-06-02', now)).pauseText, '00h 00m',
-        reason: 'preview writes nothing');
 
-    await importDaysCsv(csv: bulk);
+    // One malformed row: nothing at all is imported.
+    var p = await previewDaysCsv(csv: bulk);
+    expect(p.conflicts.single.line, 5);
+    var refused = await importDaysCsv(csv: bulk);
+    expect(refused.conflicts.single.line, 5);
+    expect(
+      (await dayAt('2025-06-02', now)).pauseText,
+      '00h 00m',
+      reason: 'the valid rows were not imported either',
+    );
+
+    p = await previewDaysCsv(csv: good);
+    expect((p.rows, p.updated, p.unchanged, p.replaced), (3, 2, 1, 0));
+    expect(p.conflicts, isEmpty);
+    expect(
+      (await dayAt('2025-06-02', now)).pauseText,
+      '00h 00m',
+      reason: 'preview writes nothing',
+    );
+
+    await importDaysCsv(csv: good);
     var mon = await dayAt('2025-06-02', now);
-    expect((mon.pauseText, mon.targetText, mon.targetIsOverride),
-        ('00h 30m', '06h 00m', true));
+    expect(
+      (mon.pauseText, mon.targetText, mon.targetIsOverride),
+      ('00h 30m', '06h 00m', true),
+    );
     var tue = await dayAt('2025-06-03', now);
-    expect((tue.pauseText, tue.targetText, tue.targetIsOverride),
-        ('00h 45m', '08h 00m', false));
+    expect(
+      (tue.pauseText, tue.targetText, tue.targetIsOverride),
+      ('00h 45m', '08h 00m', false),
+    );
     expect((await dayAt('2025-06-04', now)).targetIsOverride, isFalse);
 
     // Importing again replaces nothing new; changing a value counts as replaced.
-    final again = await importDaysCsv(csv: bulk);
+    final again = await importDaysCsv(csv: good);
     expect((again.updated, again.unchanged), (0, 3));
     final changed = await importDaysCsv(
-        csv: 'date,pause,target\n2025-06-02,01:00,\n');
+      csv: 'date,pause,target\n2025-06-02,01:00,\n',
+    );
     expect((changed.updated, changed.replaced), (1, 1));
     mon = await dayAt('2025-06-02', now);
     expect((mon.pauseText, mon.targetText), ('01h 00m', '06h 00m'));
 
     // Both kinds show up in the days export.
     final after = await exportDaysCsv(nowUnix: now, utcOffsetSecs: offset);
-    expect(after.trim().split('\n'),
-        contains('2025-06-03,Tue,00:45,08:00,00:00,0.00,-08:00'));
+    expect(
+      after.trim().split('\n'),
+      contains('2025-06-03,Tue,00:45,08:00,00:00,0.00,-08:00'),
+    );
   });
 
-  testWidgets('UI: punch in and out, then see it in the day view',
-      (tester) async {
+  testWidgets('UI: punch in and out, then see it in the day view', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(375, 812);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
@@ -284,7 +404,9 @@ void main() {
     await tester.pumpAndSettle();
 
     Finder button(String label) => find.ancestor(
-        of: find.text(label), matching: find.byType(StyledButton));
+      of: find.text(label),
+      matching: find.byType(StyledButton),
+    );
 
     await tester.tap(button('Start'));
     await tester.pumpAndSettle();

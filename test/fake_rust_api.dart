@@ -257,8 +257,10 @@ class FakeRustLibApi implements RustLibApi {
   /// What the next preview/import reports.
   ImportSummary importResult = const ImportSummary(
     rows: 0,
+    daysReplaced: 0,
     added: 0,
-    duplicates: 0,
+    unchanged: 0,
+    removed: 0,
     conflicts: [],
   );
 
