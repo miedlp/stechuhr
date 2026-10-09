@@ -29,6 +29,8 @@ pub enum Error {
     InvalidSequence,
     #[error("cannot read the CSV file: {0}")]
     InvalidCsv(String),
+    #[error("cannot use the sync file: {0}")]
+    InvalidSync(String),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -57,6 +59,12 @@ CREATE TABLE IF NOT EXISTS target_schedules (
     weekday    INTEGER NOT NULL CHECK (weekday BETWEEN 0 AND 6),
     minutes    INTEGER NOT NULL CHECK (minutes >= 0),
     PRIMARY KEY (valid_from, weekday)
+);
+
+-- Small key/value store for sync state and settings of this device. Never synced.
+CREATE TABLE IF NOT EXISTS meta (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
 );
 ";
 
@@ -112,7 +120,12 @@ impl Store {
 
     fn init(conn: Connection) -> Result<Self> {
         conn.execute_batch(SCHEMA)?;
-        // Built-in default (7h 24m, Mon-Fri) so a schedule always exists.
+        Self::seed_default_schedule(&conn)?;
+        Ok(Store { conn })
+    }
+
+    /// Built-in default (7h 24m, Mon-Fri) so a schedule always exists.
+    pub(crate) fn seed_default_schedule(conn: &Connection) -> Result<()> {
         for (weekday, minutes) in DEFAULT_TARGETS.iter().enumerate() {
             conn.execute(
                 "INSERT OR IGNORE INTO target_schedules (valid_from, weekday, minutes)
@@ -120,7 +133,7 @@ impl Store {
                 params![DEFAULT_SCHEDULE_FROM, weekday as i64, minutes],
             )?;
         }
-        Ok(Store { conn })
+        Ok(())
     }
 
     /// Kind and instant of the most recent punch, if any.
@@ -205,7 +218,7 @@ mod tests {
     #[test]
     fn creates_schema() {
         let store = Store::open_in_memory().unwrap();
-        assert_eq!(tables(&store), ["days", "punches", "target_schedules"]);
+        assert_eq!(tables(&store), ["days", "meta", "punches", "target_schedules"]);
         let rows: i64 = store
             .conn
             .query_row("SELECT COUNT(*) FROM target_schedules", [], |r| r.get(0))

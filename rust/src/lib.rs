@@ -8,3 +8,4 @@ pub mod csv_io;
 pub mod db;
 pub mod edit;
 pub mod report;
+pub mod sync;

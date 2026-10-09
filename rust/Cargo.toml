@@ -11,6 +11,9 @@ chrono = { version = "0.4.45", default-features = false, features = ["std", "clo
 csv = "1.4.0"
 flutter_rust_bridge = "=2.11.1"
 rusqlite = { version = "0.40.2", features = ["bundled"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.151"
+sha2 = "0.11.0"
 thiserror = "2.0.21"
 
 [lints.rust]
