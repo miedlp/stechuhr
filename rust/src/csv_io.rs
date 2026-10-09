@@ -336,9 +336,6 @@ impl Store {
             }
             rows.push(FileRow { line, text, start, stop });
         }
-        if !report.conflicts.is_empty() {
-            return Ok(report);
-        }
 
         // 2. Which existing stretches stay, and which are replaced.
         let existing = aggregate::intervals(&self.punches_before(i64::MAX)?);
@@ -374,7 +371,9 @@ impl Store {
             });
         }
 
-        // 3. The result must not overlap; blame the rows of the file.
+        // 3. The result must not overlap; blame the rows of the file. (This is
+        // checked among the rows that could be read, so that all problems are
+        // reported in one go.)
         spans.sort_by_key(|s| (s.start.timestamp(), s.end_utc()));
         let mut reach: Option<&Span> = None; // the span reaching furthest so far
         for span in &spans {
@@ -758,6 +757,21 @@ mod tests {
             assert_eq!(r.conflicts[3].reason, "the same stretch as in line 3");
             assert_eq!(store.export_times_csv().unwrap(), before, "valid rows are not imported either");
         }
+    }
+
+    #[test]
+    fn malformed_and_overlapping_rows_are_reported_together() {
+        let store = Store::open_in_memory().unwrap();
+        let csv = "start,stop\n\
+            2026-10-08T08:00:00+02:00,2026-10-08T12:00:00+02:00\n\
+            garbage,\n\
+            2026-10-08T11:00:00+02:00,2026-10-08T13:00:00+02:00\n";
+        let r = store.import_times_csv(&csv, true).unwrap();
+        let lines: Vec<_> = r.conflicts.iter().map(|c| c.line).collect();
+        assert_eq!(lines, [3, 4], "sorted by line");
+        assert!(r.conflicts[0].reason.contains("invalid start"));
+        assert!(r.conflicts[1].reason.contains("overlaps"));
+        assert!(rows_of(&store).is_empty());
     }
 
     #[test]

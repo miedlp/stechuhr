@@ -472,7 +472,8 @@ mod tests {
             .import_times_csv("start,stop\nnonsense,\n2026-10-08T08:00:00+02:00,2026-10-08T09:00:00+02:00\n", false)
             .unwrap();
         let v = import_summary(report);
-        assert_eq!((v.rows, v.days_replaced, v.added, v.unchanged, v.removed), (2, 0, 0, 0, 0));
+        // The counts describe the rows that could be read; the conflict still blocks the import.
+        assert_eq!((v.rows, v.days_replaced, v.added, v.unchanged, v.removed), (2, 1, 1, 0, 0));
         assert_eq!(v.conflicts.len(), 1);
         assert_eq!((v.conflicts[0].line, v.conflicts[0].text.as_str()), (2, "nonsense,"));
         assert!(v.conflicts[0].reason.contains("invalid start"));
