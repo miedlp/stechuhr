@@ -11,7 +11,7 @@ import "package:scaled_app/scaled_app.dart";
 
 import 'package:stechuhr/pages/overview.dart';
 import 'package:stechuhr/src/rust/api/timelog.dart';
-import 'package:stechuhr/src/rust/frb_generated.dart';
+import 'package:stechuhr/util/rust_loader.dart';
 
 // The layout is designed for a 375x700 logical-pixel portrait screen. Scaling
 // by the width alone blows up wide, short windows (desktop) until the content
@@ -19,16 +19,19 @@ import 'package:stechuhr/src/rust/frb_generated.dart';
 double scaleFactorCallback(Size deviceSize) {
   const double widthOfDesign = 375;
   const double heightOfDesign = 700;
-  return min(deviceSize.width / widthOfDesign,
-      deviceSize.height / heightOfDesign);
+  return min(
+    deviceSize.width / widthOfDesign,
+    deviceSize.height / heightOfDesign,
+  );
 }
 
 Future<void> main() async {
   // runAppScaled reuses this binding; it must be the scaled one, as plugins
   // such as path_provider need a binding before runApp.
   ScaledWidgetsFlutterBinding.ensureInitialized(
-      scaleFactor: scaleFactorCallback);
-  await RustLib.init();
+    scaleFactor: scaleFactorCallback,
+  );
+  await initRust();
   final dir = await getApplicationSupportDirectory();
   await initStore(dbPath: p.join(dir.path, 'stechuhr.sqlite'));
   // TODO PMi: Init and start sync

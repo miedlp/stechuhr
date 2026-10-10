@@ -21,7 +21,7 @@ import 'package:stechuhr/sync/sync_config.dart';
 import 'package:stechuhr/sync/sync_service.dart';
 import 'package:stechuhr/src/rust/api/sync.dart';
 import 'package:stechuhr/src/rust/api/timelog.dart';
-import 'package:stechuhr/src/rust/frb_generated.dart';
+import 'package:stechuhr/util/rust_loader.dart';
 import 'package:stechuhr/widgets/buttons.dart';
 
 /// Unix seconds of a local wall-clock time at UTC+1.
@@ -60,7 +60,7 @@ void main() {
   late Directory tmp;
 
   setUpAll(() async {
-    await RustLib.init();
+    await initRust();
     tmp = await Directory.systemTemp.createTemp('stechuhr-it-');
     await initStore(dbPath: '${tmp.path}/test.sqlite');
   });
