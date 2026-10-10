@@ -50,3 +50,7 @@ app.*.map.json
 # Android release signing (written by scripts/build_android.sh in CI)
 /android/key.properties
 /android/release.keystore
+
+# Nix dev shell: direnv cache, project-local tools (cargo install --root)
+/.direnv/
+/.dev/

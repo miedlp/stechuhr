@@ -1,0 +1,18 @@
+{
+  // The Rust crate is in rust/, not in the repository root.
+  "rust-analyzer.linkedProjects": ["rust/Cargo.toml"],
+
+  // Pick up the Nix dev shell (.envrc) without asking each time.
+  "direnv.restart.automatic": true,
+
+  // Generated code: keep it out of search and the file watcher.
+  "search.exclude": {
+    "lib/src/rust": true,
+    "rust/src/frb_generated.rs": true
+  },
+  "files.watcherExclude": {
+    "**/.dev/**": true,
+    "**/rust/target/**": true,
+    "**/build/**": true
+  }
+}
