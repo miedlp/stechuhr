@@ -2,7 +2,8 @@
 
 Step-by-step manuals for what is left. Work through the numbered steps in order and tick the
 boxes. Section 1 finishes the Google Drive sync, section 2 checks the release pipeline for the
-first time, section 3 is a feature that is not started.
+first time, section 3 tries the parts of the Nix development environment that could not be
+tested, section 4 is a feature that is not started.
 
 ## 1. Finish Google Drive sync
 
@@ -230,7 +231,148 @@ on GitHub. What was verified, and what is left:
       workflow because installing the generator takes minutes.
 - [ ] When bumping Flutter: change `environment: flutter:` in `pubspec.yaml`; CI follows.
 
-## 3. Feature: assign time to projects and see a view per project
+## 3. Try the Nix environment where it was not tested
+
+The two dev shells in `flake.nix` were built and used on an Ubuntu machine (tests, Linux and
+Android builds, see the README, "Development environment"). **Not tried:** NixOS itself, GPU
+rendering through nixGL, direnv, VS Code (including the dev container), Podman and Docker.
+Each step below says what to do, what you should see, and what to try if you do not. Each
+works independently of the others; do the ones you use.
+
+When something needed a fix, change the files (`flake.nix`, `.envrc`, `.vscode/`,
+`.devcontainer/`, the README) in the same commit. When a part works, remove it from the "Not
+tested" note at the end of the README's Nix section; when all work, remove the note.
+
+### 3.1 NixOS
+
+- [ ] Enable flakes in `configuration.nix`
+      (`nix.settings.experimental-features = [ "nix-command" "flakes" ];`) and rebuild.
+- [ ] In the repository: `nix develop --command scripts/test_all.sh`. All tests pass, including
+      the integration tests (they use your real display).
+- [ ] `nix develop`, then `echo "$LD_LIBRARY_PATH"`: it must **not** contain a `mesa` path.
+      The software-rendering fallback is only meant for systems without `/run/opengl-driver`,
+      and NixOS has it (`ls /run/opengl-driver`). Then `flutter run -d linux`: the window opens
+      and uses the GPU.
+- [ ] `nix develop .#android --command scripts/build_android.sh` (first run downloads the SDK
+      and NDK) produces `dist/stechuhr-*-android.apk`.
+- [ ] A phone: in the android shell `adb devices` lists it (NixOS needs permission to use USB
+      devices, for example `programs.adb.enable = true;` and your user in the `adbusers` group, or
+      the udev rules of your NixOS version), then `flutter run -d <device>`.
+
+If it fails: a `rustup` in `~/.cargo/bin` is used instead of the stand-in (delete it or remove it
+from the path of the session). An error that a downloaded program "could not start dynamically
+linked executable" means another tool is fetched as a binary during the Android build; add the
+nixpkgs package for it to the android shell, the way `aapt2` is handled in `flake.nix`.
+
+### 3.2 GPU on other Linux systems with nixGL
+
+By default the shell renders with Mesa's software renderer outside NixOS. To use the GPU:
+
+- [ ] `STECHUHR_NO_SOFTWARE_GL=1 nix develop`, then run the app through
+      [nixGL](https://github.com/nix-community/nixGL):
+      `nix run --impure github:nix-community/nixGL -- flutter run -d linux`
+      (NVIDIA proprietary drivers need the variant described in nixGL's README).
+- [ ] The window opens, and the renderer is the GPU, not `llvmpipe`:
+      `nix shell nixpkgs#mesa-demos --command nix run --impure github:nix-community/nixGL -- glxinfo -B | grep "OpenGL renderer"`
+
+If it fails: stay with the software renderer (do not set the variable); it is slower but works
+everywhere. If nixGL works, add the command to the README.
+
+### 3.3 direnv
+
+- [ ] Install direnv and [nix-direnv](https://github.com/nix-community/nix-direnv), hook direnv
+      into your shell (`eval "$(direnv hook bash)"` in `~/.bashrc`, or the equivalent), and for
+      nix-direnv add `source $HOME/.nix-profile/share/nix-direnv/direnvrc` (the path depends on
+      how you installed it) to `~/.config/direnv/direnvrc`.
+- [ ] In the repository `direnv allow`. The first time it prints that it is loading the flake.
+- [ ] `which flutter rustc` points into `/nix/store/...`; after `cd ..` and back in, nothing is
+      rebuilt and entering is instant. `direnv status` says the `.envrc` is allowed.
+- [ ] Edit `.envrc` to `use flake .#android` and `direnv allow`: `echo $ANDROID_HOME` is set.
+      Change it back.
+
+If it fails: "`.envrc` is blocked" means `direnv allow` is missing. Without nix-direnv the shell
+is evaluated again on every change and every start, which is slow but works.
+
+### 3.4 VS Code
+
+Needs 3.3. Open the repository folder (not a parent) in VS Code that was **not** started from
+another shell, so that the editor really gets the environment from direnv.
+
+- [ ] VS Code offers to install the recommended extensions (Dart, Flutter, rust-analyzer,
+      direnv). Install them. The direnv extension asks to restart the extensions; allow it.
+- [ ] Open `lib/main.dart`: no missing-SDK message; the status bar shows Flutter 3.32.8 and a
+      device ("Linux"). F5 starts the app.
+- [ ] Open `rust/src/db.rs`: rust-analyzer loads the crate (hover shows types), and the
+      "Run Test" link above a `#[test]` runs it. This relies on `rust-analyzer.linkedProjects`
+      in `.vscode/settings.json`.
+- [ ] The terminal inside VS Code: `which flutter` is in `/nix/store`.
+
+If it fails: the Dart extension cannot find the SDK: *Dart: Change SDK*, or set
+`dart.flutterSdkPath` to `$(dirname $(dirname $(readlink -f $(which flutter))))` run in the
+shell. rust-analyzer says it cannot find `cargo`: the extension started before direnv had loaded;
+run *Developer: Restart Extension Host*, or start the editor from the shell with
+`nix develop --command code .`. A VS Code installed as Flatpak or Snap runs in a sandbox that
+does not see `/nix`; use a normal installation.
+
+### 3.5 Podman
+
+- [ ] Run the command from the README ("Containers") from the repository. It downloads the
+      image and the toolchain into the volume `stechuhr-nix`, then runs all the tests. They pass;
+      the integration tests run under `xvfb-run` because there is no display.
+- [ ] Run it again: it starts within seconds, since the volume has the toolchain
+      (`podman volume ls` shows `stechuhr-nix`).
+- [ ] `build/` and `dist/` files in the repository belong to your user (rootless Podman maps the
+      container's root to you).
+- [ ] The Android build: replace the last line with
+      `nix develop .#android --command scripts/build_android.sh`; `dist/` has the apk and aab.
+- [ ] An interactive shell: replace the last line with `nix develop`.
+
+If it fails: "Nix not found" or an empty `/nix` means the volume was created empty by an earlier
+run that mounted it over the image's `/nix`; remove it (`podman volume rm stechuhr-nix`) and try
+again. Permission errors from Nix's sandbox: `sandbox = false` is in the command already; if the
+image rejects `NIX_CONFIG` written that way, pass `--option sandbox false` to `nix` instead.
+SELinux denials on the repository: keep the `:Z` on the mount.
+
+### 3.6 Docker
+
+- [ ] The same command with `docker` and without `:Z`: same results as for Podman.
+- [ ] Files in `build/` and `dist/` belong to root. Fix them with
+      `sudo chown -R "$USER": build dist`, or run Docker rootless. If that is a nuisance, say so
+      in the README (it already warns about it) or look at user-namespace remapping.
+
+### 3.7 Dev container for VS Code
+
+Needs 3.4 and 3.5 or 3.6, and the *Dev Containers* extension. The file
+`.devcontainer/devcontainer.json` is an untested example.
+
+- [ ] With Podman: set the extension setting `dev.containers.dockerPath` to `podman`. The
+      container user must be able to write the mounted repository: if not, add
+      `"runArgs": ["--userns=keep-id"]` (rootless Podman).
+- [ ] *Dev Containers: Reopen in Container*. The first start builds the container, installs Nix
+      (a feature), then runs `postCreateCommand`: installs direnv and nix-direnv, allows the
+      `.envrc` and downloads the toolchain. This takes some minutes; the log is shown.
+- [ ] In the container terminal: `which flutter` is in `/nix/store`, and
+      `scripts/test_all.sh` passes (integration tests via `xvfb-run`). Dart and rust-analyzer work
+      as in 3.4.
+
+If it fails: the container has no systemd, so a multi-user Nix cannot start its daemon: add
+`"multiUser": false` to the Nix feature's options in `devcontainer.json`. If `postCreateCommand`
+stops at one of its steps, run that step by hand in the terminal to see the real error (the
+steps are separated by `&&`); `direnv allow` must run in the repository directory. Android
+builds in the dev container need a lot of disk space (`nix develop .#android`); change `.envrc`
+to `use flake .#android` for them.
+
+### 3.8 Optional: let CI use the flake too
+
+The GitHub workflows install their tools with `scripts/install_linux_deps.sh` and the Flutter
+action. Using the flake there would give CI and developers the identical toolchain:
+
+- [ ] Replace the Flutter/Rust/apt steps of `test.yml` by
+      `DeterminateSystems/nix-installer-action` and `nix develop --command scripts/test_all.sh`
+      (add `DeterminateSystems/magic-nix-cache-action` for speed). Compare the run time with
+      the current workflow before switching; keep the current one if it is not clearly better.
+
+## 4. Feature: assign time to projects and see a view per project
 
 Not started. The idea: every stretch can belong to a project, and a new page shows the time per
 project over a period. This section is the plan, in the order to build it; each step ends with

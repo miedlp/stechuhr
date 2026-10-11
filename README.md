@@ -220,8 +220,9 @@ Containers* extension use *Reopen in Container*; for Podman set the extension's
 > tests under `xvfb-run` without a display, the Linux release build (the app starts), and in the
 > android shell the apk and aab build, also signed with a keystore. **Not tested:** NixOS itself,
 > nixGL, direnv and VS Code (including the dev container), and everything with Podman or Docker;
-> those instructions are written from the documentation of the tools. If a step does not
-> work for you, please open an issue.
+> those instructions are written from the documentation of the tools. How to try them, step
+> by step: [TODO.md](TODO.md#3-try-the-nix-environment-where-it-was-not-tested). If a step
+> does not work for you, please open an issue.
 
 ## CSV files
 
