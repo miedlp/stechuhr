@@ -201,17 +201,24 @@ None of these is needed for sync to work.
 
 ## 2. Check the release pipeline once
 
-The workflows and scripts (`.github/workflows/`, `scripts/build_*.sh`) were written and the Linux
-parts were run locally (tar.gz and deb build and start). **Not verified** yet:
+The workflows and scripts (`.github/workflows/`, `scripts/build_*.sh`) were run locally, but not
+on GitHub. What was verified, and what is left:
 
-- [ ] `scripts/build_android.sh` on a machine with the Android SDK and NDK. It could not be
-      run where it was written. In particular the signing block in
-      `android/app/build.gradle.kts` (it reads `android/key.properties`, which the script
-      writes from the `ANDROID_*` variables) has never been executed. Run it once without and
-      once with a keystore (`apksigner verify --print-certs dist/*.apk` shows the key used).
+- Verified (in the Nix dev shells, see the README): `scripts/test_all.sh` (including the
+  headless `xvfb-run` branch of the integration tests), `scripts/build_linux.sh` (tarball and
+  deb; the app starts), and `scripts/build_android.sh` in the `android` shell: an apk and an
+  aab with the Rust library for all three ABIs, signed with the debug key, and, with a
+  throw-away keystore in the `ANDROID_*` variables, signed with that key (checked with
+  `apksigner verify --print-certs`; `key.properties` is removed again afterwards).
+- Not verified: the runs **on GitHub's runners**, and the Gradle licenses/NDK there.
+- [ ] Flutter warns during the Android build that the plugins want **NDK 27.0.12077973** while
+      the project uses Flutter's default 26.3.11579264 ("they are backward compatible"). The
+      build works. To silence it set `ndkVersion = "27.0.12077973"` in
+      `android/app/build.gradle.kts` and `ndkVersions` in `flake.nix` to the same, then rebuild.
 - [ ] First pull request: `test.yml` runs `scripts/test_all.sh` on GitHub. The integration
-      tests there run under `xvfb-run`, which could not be tried locally. If a step fails
-      because a package is missing, add it to `scripts/install_linux_deps.sh`.
+      tests there run under `xvfb-run`. That worked in the Nix shell (with Nix's Mesa), but the
+      runner uses Ubuntu's packages instead, which were not tried. If a step fails because a
+      package is missing, add it to `scripts/install_linux_deps.sh`.
 - [ ] First release: bump `version:` in `pubspec.yaml`, merge, then
       `git tag v0.1.0 && git push origin v0.1.0` (the tag must equal the version; the first job
       checks that). On the Android runner, if Gradle complains about licenses or the NDK, add
